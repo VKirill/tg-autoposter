@@ -1,0 +1,446 @@
+{
+  "version": "2.23.0",
+  "agents": [
+    {
+      "id": "claude",
+      "skillsDir": ".claude/skills",
+      "installedSkills": [
+        "aif",
+        "aif-architecture",
+        "aif-archive",
+        "aif-best-practices",
+        "aif-build-automation",
+        "aif-ci",
+        "aif-commit",
+        "aif-distillation",
+        "aif-dockerize",
+        "aif-docs",
+        "aif-evolve",
+        "aif-explore",
+        "aif-fix",
+        "aif-grounded",
+        "aif-implement",
+        "aif-improve",
+        "aif-loop",
+        "aif-plan",
+        "aif-plan-overview",
+        "aif-qa",
+        "aif-qa-check",
+        "aif-quality-setup",
+        "aif-reference",
+        "aif-review",
+        "aif-roadmap",
+        "aif-roadmap-next",
+        "aif-rules",
+        "aif-rules-check",
+        "aif-security-checklist",
+        "aif-skill-generator",
+        "aif-skills-audit",
+        "aif-transfer",
+        "aif-verify",
+        "aif-warmup"
+      ],
+      "agentsDir": ".claude/agents",
+      "installedAgentFiles": [
+        "best-practices-sidecar.md",
+        "commit-preparer.md",
+        "docs-auditor.md",
+        "implement-coordinator.md",
+        "implement-worker.md",
+        "loop-critic.md",
+        "loop-evaluator.md",
+        "loop-invariant-prep.md",
+        "loop-orchestrator.md",
+        "loop-perf-prep.md",
+        "loop-planner.md",
+        "loop-producer.md",
+        "loop-refiner.md",
+        "loop-test-prep.md",
+        "plan-coordinator.md",
+        "plan-polisher.md",
+        "review-sidecar.md",
+        "review-validator.md",
+        "rules-sidecar.md",
+        "security-sidecar.md"
+      ],
+      "agentFileSources": {
+        "best-practices-sidecar.md": {
+          "kind": "bundled",
+          "sourcePath": "best-practices-sidecar.md"
+        },
+        "commit-preparer.md": {
+          "kind": "bundled",
+          "sourcePath": "commit-preparer.md"
+        },
+        "docs-auditor.md": {
+          "kind": "bundled",
+          "sourcePath": "docs-auditor.md"
+        },
+        "implement-coordinator.md": {
+          "kind": "bundled",
+          "sourcePath": "implement-coordinator.md"
+        },
+        "implement-worker.md": {
+          "kind": "bundled",
+          "sourcePath": "implement-worker.md"
+        },
+        "loop-critic.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-critic.md"
+        },
+        "loop-evaluator.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-evaluator.md"
+        },
+        "loop-invariant-prep.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-invariant-prep.md"
+        },
+        "loop-orchestrator.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-orchestrator.md"
+        },
+        "loop-perf-prep.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-perf-prep.md"
+        },
+        "loop-planner.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-planner.md"
+        },
+        "loop-producer.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-producer.md"
+        },
+        "loop-refiner.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-refiner.md"
+        },
+        "loop-test-prep.md": {
+          "kind": "bundled",
+          "sourcePath": "loop-test-prep.md"
+        },
+        "plan-coordinator.md": {
+          "kind": "bundled",
+          "sourcePath": "plan-coordinator.md"
+        },
+        "plan-polisher.md": {
+          "kind": "bundled",
+          "sourcePath": "plan-polisher.md"
+        },
+        "review-sidecar.md": {
+          "kind": "bundled",
+          "sourcePath": "review-sidecar.md"
+        },
+        "review-validator.md": {
+          "kind": "bundled",
+          "sourcePath": "review-validator.md"
+        },
+        "rules-sidecar.md": {
+          "kind": "bundled",
+          "sourcePath": "rules-sidecar.md"
+        },
+        "security-sidecar.md": {
+          "kind": "bundled",
+          "sourcePath": "security-sidecar.md"
+        }
+      },
+      "mcp": {
+        "github": false,
+        "filesystem": false,
+        "postgres": false,
+        "chromeDevtools": false,
+        "playwright": false
+      },
+      "managedSkills": {
+        "aif": {
+          "sourceHash": "529dbb7ed4991363111f054a46208ca0a1dc2e8a8d8d12a9a6d53c4dc3a49440",
+          "installedHash": "206abd6d7a2e206a5e363dab2dac7e2c581d7a6728ad1b949063b41faf46f735",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "256a0945c585ef3874ea55e9f1a988d4eb988efc0a11c38f479b615adb612de2"
+        },
+        "aif-architecture": {
+          "sourceHash": "985c486f563f3dd1f897bc2bc8703e875c51993a85c52d4c464648ae7c024a5b",
+          "installedHash": "b25025d30d07087a127572c6ba4fe1372b1b93393843acb10ed049345d03b787",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "985c486f563f3dd1f897bc2bc8703e875c51993a85c52d4c464648ae7c024a5b"
+        },
+        "aif-archive": {
+          "sourceHash": "6668b145ab5b0ea001324255c4084a6c0e76eaa5fd9c732b4980365ef2fceec2",
+          "installedHash": "3514b81d3946dc13ef410ce98b8683994cee206152bb1405fb299b599bc44401",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "6668b145ab5b0ea001324255c4084a6c0e76eaa5fd9c732b4980365ef2fceec2"
+        },
+        "aif-best-practices": {
+          "sourceHash": "b305ffc1663882c0596e43efa28d11962ce4b4d6c1c222bc57ac4c532cce5066",
+          "installedHash": "37ff3f683b05bf602af3ef044a1cad802d8663e8e76555159d6abdba25330415",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "b305ffc1663882c0596e43efa28d11962ce4b4d6c1c222bc57ac4c532cce5066"
+        },
+        "aif-build-automation": {
+          "sourceHash": "03a18c21d8b5d715751fefc4ad4b4536342eca44757d07aab84f07831e359463",
+          "installedHash": "d9cb3eccf887cb235e0ae85b56fc457a2e0cc1ccebad77088dd73a1d45accdfd",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "03a18c21d8b5d715751fefc4ad4b4536342eca44757d07aab84f07831e359463"
+        },
+        "aif-ci": {
+          "sourceHash": "f46fe37f57b1bec80c1c8bb22de4b16e0813ecbb51a049ba24c641813a875f5c",
+          "installedHash": "1aa5cf224e01420cc58fd8611a43011afa949c7e392f2ee9e1590013f0cd203f",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "f46fe37f57b1bec80c1c8bb22de4b16e0813ecbb51a049ba24c641813a875f5c"
+        },
+        "aif-commit": {
+          "sourceHash": "0c62de2ff5261d64b0c8047cf4e4e950748be6efb69b5668cd260e7da39b895a",
+          "installedHash": "aea77e8952e2d882e48579a35fba271f9aef7309cb3d19099909d432b56945c1",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "0c62de2ff5261d64b0c8047cf4e4e950748be6efb69b5668cd260e7da39b895a"
+        },
+        "aif-distillation": {
+          "sourceHash": "6db7316ef21872a74527afd446a5c8b4c8e52840fed66bdda985d1ff8e738978",
+          "installedHash": "e90ce0660217cfa17de91bc545109ae3bc3cbd8d6a8135f9729f8c0c2bdf321c",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "e697b0252dce0941597f2f679efc36b72de5c381906b83766272256e942b8d70"
+        },
+        "aif-dockerize": {
+          "sourceHash": "b7d7777c2a7985f4bb4ae70cb08d67a20c32f3bfcebb83f3960600953c265981",
+          "installedHash": "391bdab81ff1fcd365e72254117d2f9dfbcf8bf2b9ec97248745e1c5ee471340",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "b7d7777c2a7985f4bb4ae70cb08d67a20c32f3bfcebb83f3960600953c265981"
+        },
+        "aif-docs": {
+          "sourceHash": "9e1136a8693859566a69dab3e0e436b94c47bab5cd3464ac0b5df87e5dde0813",
+          "installedHash": "490aff601ae29fdf30edc7cd08da03233296a84850e02b7b20e91c31a1cff121",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "9e1136a8693859566a69dab3e0e436b94c47bab5cd3464ac0b5df87e5dde0813"
+        },
+        "aif-evolve": {
+          "sourceHash": "1e77258684b7496d9c798fc25d206b9dcb935ba44434ef80cd5d37c9f7e41fc8",
+          "installedHash": "6e8f97d9d54c12b8199a2563e18c67772c437ada73fb415851a9a29c9ff5d0b5",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "688e4c413857f66d6d27bf76c56e97f30a369abf4609b8e1041046003588dd2c"
+        },
+        "aif-explore": {
+          "sourceHash": "43a2e98251b7badd74a199ef44904a5524957d619e8bad338ada776b179ab239",
+          "installedHash": "c3d1dc12fd3bf6e9bf446d2fa87352bd1cade49ce324c697412327671b8252d9",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "43a2e98251b7badd74a199ef44904a5524957d619e8bad338ada776b179ab239"
+        },
+        "aif-fix": {
+          "sourceHash": "1fbda9f8ef1987901d75ef8c37e8b332a9491837fc991e224d639485caa8f8d2",
+          "installedHash": "b6868a4aea1c7fcc4ac90fba927eed493f34847dd3bf6c82d5efea6a95bfe27f",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "1fbda9f8ef1987901d75ef8c37e8b332a9491837fc991e224d639485caa8f8d2"
+        },
+        "aif-grounded": {
+          "sourceHash": "a51064a017b405e60ad3e3b0e4d1b0d8b45c110364de80a8b8035cfc6863a831",
+          "installedHash": "1334784db108840a229e5caa279d2c69cdb6b04e417133fc3cc2f7a997819a6c",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "a51064a017b405e60ad3e3b0e4d1b0d8b45c110364de80a8b8035cfc6863a831"
+        },
+        "aif-implement": {
+          "sourceHash": "d4ba3bca3a1262583e578bf605efa69acd72770c010624c0df47d55fc9fdccac",
+          "installedHash": "ffcf0e024481ef16c13179817d87ea63e4c01a4231eead3286b486c166d7b23d",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "d4ba3bca3a1262583e578bf605efa69acd72770c010624c0df47d55fc9fdccac"
+        },
+        "aif-improve": {
+          "sourceHash": "5d1e50e28716116e608efe7344b6f938f141b2b14b28789adfd49a045682308f",
+          "installedHash": "9100495607cdd6e38ae4e80b6d6b09760b93a0c9218fe827b2d14e591a2dcb19",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "5d1e50e28716116e608efe7344b6f938f141b2b14b28789adfd49a045682308f"
+        },
+        "aif-loop": {
+          "sourceHash": "8c696322b7acdd0a8f8885eeee64935422a745435c84624777403a7d44c6ac7b",
+          "installedHash": "cb19581c19ca66b781609494c8270b2f470796ab059badbafa191cf1d582ece7",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "8c696322b7acdd0a8f8885eeee64935422a745435c84624777403a7d44c6ac7b"
+        },
+        "aif-plan": {
+          "sourceHash": "3a3a27860aba20918c30bc2769ddc392b102958245fd63c23b40849914a9b7b7",
+          "installedHash": "eedb46fbdedf584957364beadb0dcb420f3f4940033b924e68bc860ee2808dad",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "3a3a27860aba20918c30bc2769ddc392b102958245fd63c23b40849914a9b7b7"
+        },
+        "aif-plan-overview": {
+          "sourceHash": "99429d3c10347a270a8bd4475263734a909899affbdcee2676e70c57d625e946",
+          "installedHash": "8844f785887a8ad678779e0f728af10d237afeadaf4a0878c8bbc07146a5a9c8",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "99429d3c10347a270a8bd4475263734a909899affbdcee2676e70c57d625e946"
+        },
+        "aif-qa": {
+          "sourceHash": "4b69d80c81f5ada89f6bdadf0987bd2493a88b8fef96be5dde794d9a8b5b471a",
+          "installedHash": "e8e377cfdba6d826220cd36bf5cec533d2d0c241a429bf0c3bf277ae177d1de8",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "4b69d80c81f5ada89f6bdadf0987bd2493a88b8fef96be5dde794d9a8b5b471a"
+        },
+        "aif-qa-check": {
+          "sourceHash": "a57d25491b23b33dacd1d77ba87dda1c9701704365b9c7c30f717042c9cd618a",
+          "installedHash": "d05a227e586b22152f2c5ab4f6268c06470ce5dea77779f2e28bd5e5823a48f2",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "a57d25491b23b33dacd1d77ba87dda1c9701704365b9c7c30f717042c9cd618a"
+        },
+        "aif-quality-setup": {
+          "sourceHash": "9f60b1f23dae16c05862e56c71f494c085945f8df9eb256206989d833243d714",
+          "installedHash": "6c85a3f293fdee545e3ac8dc393c89b76c629b55c3efb1b03f09d78e948bc9e1",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "9f60b1f23dae16c05862e56c71f494c085945f8df9eb256206989d833243d714"
+        },
+        "aif-reference": {
+          "sourceHash": "d5b25500bb60db73436e087090c3a9e81dc63de553b1f637b126888b6d2fc5c5",
+          "installedHash": "5f0cc959e99d16cdf5ceaac03d3e25e04c72302e8195951eb0fb2fb9e8cecc64",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "d5b25500bb60db73436e087090c3a9e81dc63de553b1f637b126888b6d2fc5c5"
+        },
+        "aif-review": {
+          "sourceHash": "d83c2fbce0f35e495bbd5d788a203803d6591670e2ce4fdbd18bc5f7fe779e1a",
+          "installedHash": "fcb7d0e2078ff71c48186d8d853de8f25b556cab5a81a88165fd0063dd3a1fc3",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "d83c2fbce0f35e495bbd5d788a203803d6591670e2ce4fdbd18bc5f7fe779e1a"
+        },
+        "aif-roadmap": {
+          "sourceHash": "a701efdaf9a5df5f12cf0e4319458506eaa614e72213d2aad1690d50272e6b98",
+          "installedHash": "72b5e441af3de06ed19c06c8e4e2c513881b0fb42b858efc12d189b41274c9e9",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "a701efdaf9a5df5f12cf0e4319458506eaa614e72213d2aad1690d50272e6b98"
+        },
+        "aif-roadmap-next": {
+          "sourceHash": "26f33916e3db51ddd53c082e5680170eac558ae41acb1249b07184e22813b9c4",
+          "installedHash": "5492b196adef8f8ef3714d92772f5e052f841bd29b9f1963863d20fc25f97a20",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "26f33916e3db51ddd53c082e5680170eac558ae41acb1249b07184e22813b9c4"
+        },
+        "aif-rules": {
+          "sourceHash": "5da4851bbd2f972fc0e8429af65d500ea56f27cf305b6493630f386e857bbf67",
+          "installedHash": "a3d56082a3267fa4fb7da656f8113e01ef4149c4ca212bcd2b64e7850b850e05",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "5da4851bbd2f972fc0e8429af65d500ea56f27cf305b6493630f386e857bbf67"
+        },
+        "aif-rules-check": {
+          "sourceHash": "f13a9caa0dcf82acb02f9dfb9c4e94ac7b1891da151e25748105328fd7b497b1",
+          "installedHash": "dde7a700bd769b99670b2d299ec81f5beb3adf1cfa0557be1d601bb3f3589a4a",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "f13a9caa0dcf82acb02f9dfb9c4e94ac7b1891da151e25748105328fd7b497b1"
+        },
+        "aif-security-checklist": {
+          "sourceHash": "f2b6b16870eb2f4f5ba375cca09a965c053d6ae23e66d3399e59162cfb88de81",
+          "installedHash": "bd61787c0ef3e57962c8161823d3de8116f6db44eb0e0a298fc73d22416cd4b1",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "c1f99f41123bc9854ea3bc1a6918c1a5fe5c777aa2aabe7265f2f9e4f338f082"
+        },
+        "aif-skill-generator": {
+          "sourceHash": "2c4954e319b453c3548580ec0a4b1768b495cc2cae4a1b05a4c56cf7af8a40cd",
+          "installedHash": "3e9da6c3617abc4ebd84cb02f6cc858a137f6cb240a1aa05bf10106f5da79317",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "bf55ef1a8f0c1df6ddc6a580291f47bb3f8c4d39872312ed1686e13c4ed93c97"
+        },
+        "aif-skills-audit": {
+          "sourceHash": "3d999495ec09871c664c540a1fdb3740ddaf3b360b5fe7a27e6e64658284f0db",
+          "installedHash": "88680fc1d3e8becc01f728d09ecf1454516b0d3eb4bc7eacc6073575e04d9841",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "3d38c22d175e253996ec21c2cafd83d0c1eadf746742869b187bd1ea42e061e4"
+        },
+        "aif-transfer": {
+          "sourceHash": "76637c0976f9f360621ef790fe72e6f7f66df3e07ad337d948a63cb76b10b533",
+          "installedHash": "89e2f28f36d43e4f9969753f70111c5f0ff5ecfc10d622f08b5f69ab1296eb64",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "05b3c1d4cb996b3189e5539d020245dcddee83c75abed72f03a7c84e5b63da0c"
+        },
+        "aif-verify": {
+          "sourceHash": "913e4f24e5e8c0a82bc3374e253744df89ee32afe77a727feeaf96c6f7bc7706",
+          "installedHash": "2993e820c9b09f8074cca92b33b0ec1f29d129d2be2ea28c6bccee05840d709b",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "913e4f24e5e8c0a82bc3374e253744df89ee32afe77a727feeaf96c6f7bc7706"
+        },
+        "aif-warmup": {
+          "sourceHash": "a227c76e83c3be4c98ac00e2613243bf7fb4ac6da5139019ea766bb7cd2608aa",
+          "installedHash": "432bd1df3fca051a1fd1d05caffc8b5dce789f3a9fc798319a60f6c2a1207741",
+          "renderContextHash": "c14fdb7cbe7bb4eeb299dca157d098c00efb561620713ae056dd89126ed39f8f",
+          "rawInstalledHash": "a227c76e83c3be4c98ac00e2613243bf7fb4ac6da5139019ea766bb7cd2608aa"
+        }
+      },
+      "managedAgentFiles": {
+        "best-practices-sidecar.md": {
+          "sourceHash": "d6299d586c6b05d554fcf18cba600616b37acc7992b3bd60be1cf3d2d51571d6",
+          "installedHash": "d6299d586c6b05d554fcf18cba600616b37acc7992b3bd60be1cf3d2d51571d6"
+        },
+        "commit-preparer.md": {
+          "sourceHash": "8ebc0658194d2c5b050e4ac0cca07b133534a44f021b1ac925e1b9589bea2a9e",
+          "installedHash": "8ebc0658194d2c5b050e4ac0cca07b133534a44f021b1ac925e1b9589bea2a9e"
+        },
+        "docs-auditor.md": {
+          "sourceHash": "f71dd1b0a2e87995db15ca3c23f601a8b6cef8a189af27230552b08d693c5057",
+          "installedHash": "f71dd1b0a2e87995db15ca3c23f601a8b6cef8a189af27230552b08d693c5057"
+        },
+        "implement-coordinator.md": {
+          "sourceHash": "83dece914bf87c1d69e007f33a7e2858166fbfae78752e6c8ac5e6856ab6733d",
+          "installedHash": "83dece914bf87c1d69e007f33a7e2858166fbfae78752e6c8ac5e6856ab6733d"
+        },
+        "implement-worker.md": {
+          "sourceHash": "6de0d0d9d8d21d7d22dca7001f4bad14595080ffaa52b808af6ec26bb0eb7427",
+          "installedHash": "6de0d0d9d8d21d7d22dca7001f4bad14595080ffaa52b808af6ec26bb0eb7427"
+        },
+        "loop-critic.md": {
+          "sourceHash": "92bd4234ccbc6bccd3270c63ae5dc64624b68152ca24f3cb54d9682f78faeea1",
+          "installedHash": "92bd4234ccbc6bccd3270c63ae5dc64624b68152ca24f3cb54d9682f78faeea1"
+        },
+        "loop-evaluator.md": {
+          "sourceHash": "61bc1fc27327bd65b66a0094e7bd9415581709bb81d1649ab0966c11111ba5a4",
+          "installedHash": "61bc1fc27327bd65b66a0094e7bd9415581709bb81d1649ab0966c11111ba5a4"
+        },
+        "loop-invariant-prep.md": {
+          "sourceHash": "86f5a8665930110cac6a2bfe380fa5b3d26127e692b0375f73b278549e6b98d4",
+          "installedHash": "86f5a8665930110cac6a2bfe380fa5b3d26127e692b0375f73b278549e6b98d4"
+        },
+        "loop-orchestrator.md": {
+          "sourceHash": "f0aa77d61eb2d70ead379aa5431485f8b2c4f0b79394dd673bbdbd5229a85270",
+          "installedHash": "f0aa77d61eb2d70ead379aa5431485f8b2c4f0b79394dd673bbdbd5229a85270"
+        },
+        "loop-perf-prep.md": {
+          "sourceHash": "6a6571d6d5cefce62ef2847e51205acbe92f0f83287f007ae9f670a3d336eb7f",
+          "installedHash": "6a6571d6d5cefce62ef2847e51205acbe92f0f83287f007ae9f670a3d336eb7f"
+        },
+        "loop-planner.md": {
+          "sourceHash": "051c4f7d00b5e85a1c31bc13b1cefd7f50b716ce4be8beec524c9a596b4d2908",
+          "installedHash": "051c4f7d00b5e85a1c31bc13b1cefd7f50b716ce4be8beec524c9a596b4d2908"
+        },
+        "loop-producer.md": {
+          "sourceHash": "732debca970e74ca9c5d8db2a96f4b0bc5605856c68bfbf488d447705f8ddadf",
+          "installedHash": "732debca970e74ca9c5d8db2a96f4b0bc5605856c68bfbf488d447705f8ddadf"
+        },
+        "loop-refiner.md": {
+          "sourceHash": "82ae84e6b83bd3cc1a0f29db3bacb1d64ab00a87274adc1458651187a6418d2a",
+          "installedHash": "82ae84e6b83bd3cc1a0f29db3bacb1d64ab00a87274adc1458651187a6418d2a"
+        },
+        "loop-test-prep.md": {
+          "sourceHash": "f86d07fe3193f0c3e6adf280eee0ea1bb0196e982d16cf12dff947a292baa7ff",
+          "installedHash": "f86d07fe3193f0c3e6adf280eee0ea1bb0196e982d16cf12dff947a292baa7ff"
+        },
+        "plan-coordinator.md": {
+          "sourceHash": "abdedebc01a439869fc35fde3d211bdd5c9bb7ec0cefa97eb3d5c735a1bca40c",
+          "installedHash": "abdedebc01a439869fc35fde3d211bdd5c9bb7ec0cefa97eb3d5c735a1bca40c"
+        },
+        "plan-polisher.md": {
+          "sourceHash": "8fed2d3559537b795a6f43faf7f717c422b027e0a35af3c7b2fa74b409556b91",
+          "installedHash": "8fed2d3559537b795a6f43faf7f717c422b027e0a35af3c7b2fa74b409556b91"
+        },
+        "review-sidecar.md": {
+          "sourceHash": "362856f185785d84629ddf947e7015003c766b1caf272b6df6bd25c3516bcc95",
+          "installedHash": "362856f185785d84629ddf947e7015003c766b1caf272b6df6bd25c3516bcc95"
+        },
+        "review-validator.md": {
+          "sourceHash": "af571ef7321faa27c9539e34f84afb6d07bf0c442166d3bbd69eaac31c7c4e51",
+          "installedHash": "af571ef7321faa27c9539e34f84afb6d07bf0c442166d3bbd69eaac31c7c4e51"
+        },
+        "rules-sidecar.md": {
+          "sourceHash": "a4d802b9d81eb5df512ecfefc54be7e4c4afd83b5c6aa9908c28d5e97eddc460",
+          "installedHash": "a4d802b9d81eb5df512ecfefc54be7e4c4afd83b5c6aa9908c28d5e97eddc460"
+        },
+        "security-sidecar.md": {
+          "sourceHash": "515635e77f18bf95fce1cbe979c4e515b03f37274a201b669d17cbdc9e2a6906",
+          "installedHash": "515635e77f18bf95fce1cbe979c4e515b03f37274a201b669d17cbdc9e2a6906"
+        }
+      }
+    }
+  ],
+  "extensions": []
+}

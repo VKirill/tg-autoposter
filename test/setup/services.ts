@@ -69,11 +69,11 @@ export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {
 
 /**
  * Logger that keeps lines in memory and prints them only when the current test
- * fails, so passing runs stay quiet. `LOG_LEVEL=debug` also streams them live.
+ * fails, so passing runs stay quiet. `LOG_LEVEL=debug` (or trace) also streams them live.
  */
 export function captureLogs(): Logger {
   const lines: string[] = [];
-  const live = process.env.LOG_LEVEL && process.env.LOG_LEVEL !== "silent";
+  const live = process.env.LOG_LEVEL === "debug" || process.env.LOG_LEVEL === "trace";
   const logger = createLogger({
     level: "debug",
     version: "integration-test",

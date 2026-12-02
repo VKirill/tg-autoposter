@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# github.workflow is the caller's name under workflow_call, so a deploy run
+# never cancels (or is cancelled by) the plain CI run of the same commit.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, typecheck and tests
+    # GitHub-hosted only: fork pull requests must never reach the OVH runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tg_autoposter
+          POSTGRES_PASSWORD: tg_autoposter
+          POSTGRES_DB: tg_autoposter
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U tg_autoposter -d tg_autoposter"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://tg_autoposter:tg_autoposter@127.0.0.1:5433/tg_autoposter
+      REDIS_URL: redis://127.0.0.1:6380
+      LOG_LEVEL: info
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm test:unit
+      - run: pnpm test:integration
+
+  docker:
+    name: Docker image and Compose config
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate Compose files
+        run: |
+          cp .env.example .env
+          docker compose -f docker/compose.yml --env-file .env config --quiet
+          docker compose -f docker/compose.yml --env-file .env --profile local-bot-api config --quiet
+          docker compose -f docker/compose.dev.yml config --quiet
+      - uses: docker/setup-buildx-action@v4
+      - name: Build image
+        run: docker build -f docker/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t tg-autoposter-app:ci .

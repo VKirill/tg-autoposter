@@ -38,11 +38,13 @@ import type {
   SignatureValue,
   TemplateButtonRow,
   TemplateProfile,
+  WatermarkValue,
 } from "../../src/modules/templates/models/template-values.js";
 import { createInteractionStore } from "../../src/modules/templates/repositories/interaction-store.js";
 import { createTemplateStore } from "../../src/modules/templates/repositories/template-store.js";
 import { createInteractionService } from "../../src/modules/templates/services/interaction-service.js";
 import { createTemplateService } from "../../src/modules/templates/services/template-service.js";
+import { createWatermarkSettingsService } from "../../src/modules/templates/services/watermark-settings-service.js";
 import { ok, type ManualClock, type Result, type TenantContext } from "../../src/shared/index.js";
 import { TEST_REDIS_URL, testConfig } from "../setup/services.js";
 import {
@@ -323,6 +325,7 @@ export interface TemplateFixturePatch {
   readonly reactions?: readonly string[];
   readonly commentsButton?: boolean;
   readonly defaults?: Partial<PostDefaultsValue> & { readonly templateEnabled?: boolean };
+  readonly watermark?: WatermarkValue | null;
 }
 
 export interface TemplatesFixture {
@@ -421,16 +424,22 @@ export async function createPostingFixture(options: {
     i18n,
     logger: options.logger,
   });
+  const templateChannels = {
+    async getChannel(tenant: TenantContext, channelId: string) {
+      const [row] = await db().select().from(channels).where(eq(channels.id, channelId));
+      return row && row.tenantId === tenant.tenantId ? toChannelView(row) : null;
+    },
+    requirePermission: () => Promise.resolve(ok("owner" as const)),
+  };
+  const watermarkService = createWatermarkSettingsService({
+    db: db(),
+    channels: templateChannels,
+    logger: options.logger,
+  });
   const templateService = createTemplateService({
     store: createTemplateStore(db()),
     posts: { validateContent: validate },
-    channels: {
-      async getChannel(tenant, channelId) {
-        const [row] = await db().select().from(channels).where(eq(channels.id, channelId));
-        return row && row.tenantId === tenant.tenantId ? toChannelView(row) : null;
-      },
-      requirePermission: () => Promise.resolve(ok("owner")),
-    },
+    channels: templateChannels,
     directory: {
       listTenantAdminIds: () => Promise.resolve([options.owner.id]),
       getUserLocale: () => Promise.resolve("en"),
@@ -486,6 +495,11 @@ export async function createPostingFixture(options: {
       }
       if (patch.defaults !== undefined) {
         writeResult(await templateService.setDefaults(tenant, channelId, profile, patch.defaults));
+      }
+      if (patch.watermark !== undefined) {
+        writeResult(
+          await watermarkService.setWatermark(tenant, channelId, profile, patch.watermark),
+        );
       }
     },
     async setHidden(postId, buttonText, content) {

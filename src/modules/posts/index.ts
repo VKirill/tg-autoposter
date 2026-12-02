@@ -63,6 +63,7 @@ import {
   createPublishHooks,
   postViewOf,
   type PostMenuContribution,
+  type PostPublishedListener,
   type PostView,
   type PublishContentTransformer,
   type PublishGate,
@@ -86,6 +87,7 @@ export type {
   UrlButton,
 } from "./models/post-content-json.js";
 export type { ContentIssue, ContentIssueCode } from "./models/post-content.js";
+export { parseLimitedHtml, toLimitedHtml, type TextEntity } from "./models/html-entities.js";
 export { mergeDefaults, type PostOptions } from "./models/post-options.js";
 export type { PostKind } from "./models/post-status.js";
 export {
@@ -99,6 +101,8 @@ export {
 export type { PostStatus } from "./models/post-status.js";
 export type {
   PostMenuContribution,
+  PostPublishedEvent,
+  PostPublishedListener,
   PostView,
   PublishContentTransformer,
   PublishGate,
@@ -131,6 +135,10 @@ export interface PostsApi {
   readonly getPostSummary: PostQueryService["getPostSummary"];
   readonly listPostsInRange: PostQueryService["listPostsInRange"];
   readonly getPostContent: PostQueryService["getPostContent"];
+  /** Plain texts of the newest published posts in a channel, for AI style examples. */
+  readonly listRecentPublishedTexts: PostQueryService["listRecentPublishedTexts"];
+  /** Creates a draft in a chosen channel from machine-generated content. */
+  readonly createDraftFromContent: DraftService["createDraftFromContent"];
   /** Telegram limits of content (templates re-check after adding a signature). */
   readonly validateContent: typeof validate;
   /** One Telegram message → structured content (audience welcomes reuse the same model). */
@@ -143,6 +151,8 @@ export interface PostsApi {
   readonly parseDateTime: typeof parseDateTime;
   /** A post by its per-tenant number, without permission checks. */
   readonly findPostByNumber: (tenantId: string, postNumber: number) => Promise<PostLookup | null>;
+  /** System/job access to the full post view (status, message ids, content), tenant-scoped. */
+  readonly getPostView: (tenantId: string, postId: string) => Promise<PostView | null>;
   /** The post by number when the acting user may edit it (Task 32). */
   readonly getPostForEdit: PostEditingApi["getPostForEdit"];
   /** Sends the draft preview and menu to the acting user again (Task 32). */
@@ -210,6 +220,8 @@ export interface PostsModule {
   registerPublishGate(gate: PublishGate): void;
   registerContentTransformer(transformer: PublishContentTransformer): void;
   registerPostMenuContribution(contribution: PostMenuContribution): void;
+  /** Post-publish observers (Task 41); called isolated after the publish transaction. */
+  registerPublishedListener(listener: PostPublishedListener): void;
   /** Re-renders the standard post card for extension modules that update post state. */
   renderPostCard(ctx: BotContext, tenant: TenantContext, postNumber: number): Promise<void>;
   /** System access to a post with its content and channel bot, tenant-scoped. */
@@ -528,6 +540,8 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       getPostSummary: queries.getPostSummary,
       listPostsInRange: queries.listPostsInRange,
       getPostContent: queries.getPostContent,
+      listRecentPublishedTexts: queries.listRecentPublishedTexts,
+      createDraftFromContent: drafts.createDraftFromContent,
       validateContent: validate,
       buildContentFromMessage: buildFromMessage,
       contentToSendPlan: toSendPlan,
@@ -576,6 +590,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
           chatId: channel?.telegramChatId ?? null,
         };
       },
+      getPostView,
       async findPostByNumber(tenantId, postNumber) {
         const row = await postRepository.findPostByNumber(deps.db, tenantId, postNumber);
         if (!row) return null;
@@ -602,6 +617,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     registerPublishGate: publishHooks.registerPublishGate,
     registerContentTransformer: publishHooks.registerContentTransformer,
     registerPostMenuContribution: publishHooks.registerPostMenuContribution,
+    registerPublishedListener: publishHooks.registerPublishedListener,
     renderPostCard: (ctx, tenant, postNumber) =>
       renderPostCard(ctx, { queries, hooks, publishHooks }, tenant, postNumber),
     getPostView,

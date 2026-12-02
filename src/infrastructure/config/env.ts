@@ -17,6 +17,10 @@ export const OPTIONAL_KEYS = [
   "ENCRYPTION_KEY_PREVIOUS",
   "BOT_TOKEN",
   "ADMIN_TELEGRAM_IDS",
+  "LLM_API_KEY",
+  "TELEGRAM_API_ID",
+  "TELEGRAM_API_HASH",
+  "MTPROTO_SESSION",
 ] as const;
 
 export const DEFAULT_TELEGRAM_API_ROOT = "https://api.telegram.org";
@@ -42,6 +46,16 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^https?$/ }).optional()),
   RICH_MESSAGES_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
   MEDIA_DIR: z.preprocess(emptyToUndefined, z.string().min(1).default("/data/media")),
+  LLM_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  LLM_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).default("https://api.deepseek.com"),
+  ),
+  LLM_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default("deepseek-flash")),
+  LLM_DAILY_LIMIT: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(10_000).default(30),
+  ),
   APP_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("dev")),
   SHUTDOWN_TIMEOUT_MS: z.preprocess(
     emptyToUndefined,
@@ -73,6 +87,15 @@ const envSchema = z.object({
     emptyToUndefined,
     z.coerce.number().int().min(1).max(30).default(25),
   ),
+  TELEGRAM_API_ID: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().optional()),
+  TELEGRAM_API_HASH: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters")
+      .optional(),
+  ),
+  MTPROTO_SESSION: z.preprocess(emptyToUndefined, z.string().min(20).optional()),
   BOT_TOKEN: z.preprocess(
     emptyToUndefined,
     z
@@ -112,6 +135,14 @@ export interface AppConfig {
   readonly richMessagesEnabled: boolean;
   /** Absolute directory for link-preview images and processed media. */
   readonly mediaDir: string;
+  /** DeepSeek/OpenAI-compatible key; empty hides every AI control. Never logged. */
+  readonly llmApiKey: string | undefined;
+  /** OpenAI-compatible base URL of the LLM provider. */
+  readonly llmBaseUrl: string;
+  /** Model id sent to the LLM provider. */
+  readonly llmModel: string;
+  /** AI requests one user may make per UTC day. */
+  readonly llmDailyLimit: number;
   readonly appVersion: string;
   readonly shutdownTimeoutMs: number;
   /** Base64 key for secrets at rest (AES-256-GCM). Never logged. */
@@ -126,6 +157,14 @@ export interface AppConfig {
   readonly telegramApiRoot: string;
   /** Sends per second per bot in jobs (Telegram allows about 30). */
   readonly botSendRatePerSecond: number;
+  /** my.telegram.org application id for the Local Bot API and MTProto. Never logged. */
+  readonly telegramApiId: number | undefined;
+  /** my.telegram.org application hash. Never logged. */
+  readonly telegramApiHash: string | undefined;
+  /** MTProto service session for post views. Never logged. */
+  readonly mtprotoSession: string | undefined;
+  /** All three MTProto keys are set. */
+  readonly mtprotoEnabled: boolean;
   /** Primary bot token; without it no bot runs. Never logged. */
   readonly botToken: string | undefined;
   /** Instance admins; the first one owns the instance tenant. */
@@ -185,6 +224,12 @@ function crossFieldIssues(
   if (hostedMode && !env.BOT_TOKEN) {
     issues.push({ key: "BOT_TOKEN", reason: "is required when HOSTED_MODE=true" });
   }
+  if (env.MTPROTO_SESSION && (!env.TELEGRAM_API_ID || !env.TELEGRAM_API_HASH)) {
+    issues.push({
+      key: "MTPROTO_SESSION",
+      reason: "requires TELEGRAM_API_ID and TELEGRAM_API_HASH",
+    });
+  }
   if (
     updatesMode === "webhook" &&
     env.PUBLIC_BASE_URL?.startsWith("http:") &&
@@ -229,6 +274,10 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     publicBaseUrl: env.PUBLIC_BASE_URL,
     richMessagesEnabled: env.RICH_MESSAGES_ENABLED,
     mediaDir: path.resolve(env.MEDIA_DIR),
+    llmApiKey: env.LLM_API_KEY,
+    llmBaseUrl: env.LLM_BASE_URL,
+    llmModel: env.LLM_MODEL,
+    llmDailyLimit: env.LLM_DAILY_LIMIT,
     appVersion: env.APP_VERSION,
     shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_MS,
     encryptionKey: env.ENCRYPTION_KEY,
@@ -237,6 +286,10 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     defaultTimezone: env.DEFAULT_TIMEZONE,
     telegramApiRoot: env.TELEGRAM_API_ROOT,
     botSendRatePerSecond: env.BOT_SEND_RATE_PER_SECOND,
+    telegramApiId: env.TELEGRAM_API_ID,
+    telegramApiHash: env.TELEGRAM_API_HASH,
+    mtprotoSession: env.MTPROTO_SESSION,
+    mtprotoEnabled: Boolean(env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH && env.MTPROTO_SESSION),
     botToken: env.BOT_TOKEN,
     adminTelegramIds: Object.freeze(adminTelegramIds),
     hostedMode,
@@ -266,6 +319,7 @@ export function describeConfig(config: AppConfig) {
     telegramApiRoot: config.telegramApiRoot,
     richMessagesEnabled: config.richMessagesEnabled,
     mediaDir: config.mediaDir,
+    llm: config.llmApiKey !== undefined,
     hostedMode: config.hostedMode,
     updatesMode: config.updatesMode,
     adminCount: config.adminTelegramIds.length,

@@ -14,6 +14,7 @@ export interface MediaFixtures {
   readonly video: string;
   readonly animation: string;
   readonly watermark: string;
+  readonly watermarkPng: string;
 }
 
 const execFileAsync = promisify(execFile);
@@ -52,6 +53,26 @@ async function generateFfmpeg(name: string, args: readonly string[]): Promise<vo
   await rename(temporary, target);
 }
 
+async function generateSharpImage(
+  name: string,
+  input: { width: number; height: number; format: "jpeg" | "png"; alpha?: number },
+): Promise<void> {
+  const target = join(FIXTURE_DIR, name);
+  if (await exists(target)) return;
+  const temporary = join(FIXTURE_DIR, `.${process.pid}-${name}`);
+  let image = sharp({
+    create: {
+      width: input.width,
+      height: input.height,
+      channels: 4,
+      background: { r: 64, g: 96, b: 180, alpha: input.alpha ?? 1 },
+    },
+  });
+  image = input.format === "jpeg" ? image.jpeg({ quality: 92 }) : image.png();
+  await image.toFile(temporary);
+  await rename(temporary, target);
+}
+
 async function generateWatermark(name: string): Promise<void> {
   const target = join(FIXTURE_DIR, name);
   if (await exists(target)) return;
@@ -79,14 +100,7 @@ async function generateMediaFixtures(): Promise<MediaFixtures> {
     "-frames:v",
     "1",
   ]);
-  await generateFfmpeg("photo-odd.jpg", [
-    "-f",
-    "lavfi",
-    "-i",
-    "testsrc2=size=641x481",
-    "-frames:v",
-    "1",
-  ]);
+  await generateSharpImage("photo-odd.jpg", { width: 641, height: 481, format: "jpeg" });
   await generateFfmpeg("photo-portrait.jpg", [
     "-f",
     "lavfi",
@@ -145,6 +159,7 @@ async function generateMediaFixtures(): Promise<MediaFixtures> {
     video: join(FIXTURE_DIR, "video.mp4"),
     animation: join(FIXTURE_DIR, "animation.mp4"),
     watermark: join(FIXTURE_DIR, "watermark.png"),
+    watermarkPng: join(FIXTURE_DIR, "watermark.png"),
   };
   await Promise.all(
     [

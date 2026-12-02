@@ -54,6 +54,13 @@ export interface DraftService {
     content: PostContentJson,
     options: { noteOnly: boolean },
   ): Promise<CreatedDraft>;
+  /** Creates a draft in a chosen channel from machine-generated content. */
+  createDraftFromContent(
+    tenant: TenantContext,
+    channelId: string,
+    content: PostContentJson,
+    options: { source: "ai" },
+  ): Promise<{ postId: string; postNumber: number }>;
   replaceContent(
     tenant: TenantContext,
     postId: string,
@@ -147,6 +154,58 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
         log.info({ ...tenantLogContext(tenant), noteId: result.note.id }, "note created");
       }
       return { ...result, issues };
+    },
+
+    async createDraftFromContent(tenant, channelId, content, { source }) {
+      const permission = await channels.requirePermission(tenant, channelId, "create");
+      if (!permission.ok) throw permission.error;
+      const channel = await channels.getChannel(tenant, channelId);
+      if (!channel) throw postErrors.notFound();
+      const issues = validate(content);
+      if (hasBlockingIssues(issues)) throw postErrors.contentInvalid();
+      const options = mergeDefaults(
+        {},
+        await hooks().defaultOptions({
+          tenantId: tenant.tenantId,
+          channelId,
+          profile: "regular",
+        }),
+      );
+      const created = await db.transaction(async (tx) => {
+        const noteNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "note");
+        const note = await noteRepository.insertNote(tx, {
+          tenantId: tenant.tenantId,
+          number: noteNo,
+          kind: "draft",
+          title: null,
+          content,
+          source,
+          createdBy: tenant.actorTelegramId,
+        });
+        const postNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "post");
+        const post = await postRepository.insertPost(tx, {
+          tenantId: tenant.tenantId,
+          number: postNo,
+          noteId: note.id,
+          channelId,
+          status: "draft",
+          options,
+          editorTelegramUserId: tenant.actorTelegramId,
+        });
+        await postEventRepository.insertEvent(tx, {
+          postId: post.id,
+          tenantId: tenant.tenantId,
+          type: "created",
+          actor: tenant.actorTelegramId,
+          details: { noteId: note.id },
+        });
+        return { postId: post.id, postNumber: post.number };
+      });
+      log.info(
+        { ...tenantLogContext(tenant), postId: created.postId, channelId },
+        "ai draft created",
+      );
+      return created;
     },
 
     async replaceContent(tenant, postId, content) {

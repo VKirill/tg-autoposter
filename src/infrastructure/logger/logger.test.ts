@@ -90,6 +90,12 @@ describe("createLogger", () => {
       "privateKey",
       "session",
       "serviceAccount",
+      "prompt",
+      "completion",
+      "llmApiKey",
+      "apiHash",
+      "telegramApiHash",
+      "mtprotoSession",
     ];
     logger.info(
       {
@@ -103,6 +109,15 @@ describe("createLogger", () => {
       expect(lines[0]?.[key], key).toBe(REDACTED);
       expect((lines[0]?.nested as Record<string, unknown>)[key], key).toBe(REDACTED);
     }
+  });
+
+  it("redacts prompts and completions", () => {
+    const { logger, lines } = captureLogger();
+    logger.info({ prompt: "x", req: { completion: "y" } }, "llm");
+    expect(lines[0]?.prompt).toBe(REDACTED);
+    expect((lines[0]?.req as Record<string, unknown>).completion).toBe(REDACTED);
+    expect(JSON.stringify(lines)).not.toContain('"x"');
+    expect(JSON.stringify(lines)).not.toContain('"y"');
   });
 
   it("serializes errors under err", () => {

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 import type { DbOrTx, Transaction } from "../../../infrastructure/db/index.js";
 import type { PostOptions } from "../models/post-options.js";
@@ -145,6 +145,30 @@ export const postRepository = {
         ),
       );
     return rows.flatMap((row) => (row.publishAt ? [row.publishAt] : []));
+  },
+
+  /** Plain texts of the newest published posts in one channel, for style examples. */
+  async listRecentPublishedTexts(
+    db: DbOrTx,
+    tenantId: string,
+    channelId: string,
+    limit: number,
+  ): Promise<string[]> {
+    const rows = await db
+      .select({ content: notes.content })
+      .from(posts)
+      .innerJoin(notes, eq(notes.id, posts.noteId))
+      .where(
+        and(
+          eq(posts.tenantId, tenantId),
+          eq(notes.tenantId, tenantId),
+          eq(posts.channelId, channelId),
+          eq(posts.status, "published"),
+        ),
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.number))
+      .limit(Math.min(Math.max(Math.trunc(limit), 1), 20));
+    return rows.map((row) => row.content.text.trim()).filter((text) => text !== "");
   },
 
   /** Posts whose `coalesce(published_at, publish_at)` is in `[from, to)`, with the note title. */

@@ -9,12 +9,15 @@ import {
   parseEncryptionKey,
 } from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
+import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
+import { createMtprotoViews } from "../infrastructure/mtproto/index.js";
 import {
   checkMediaTools,
   MediaError,
   mediaFileLimits,
   sweepStaleTempDirs,
+  type MediaFileLimits,
 } from "../infrastructure/media/index.js";
 import { HOUR_MS, type Clock } from "../shared/index.js";
 import {
@@ -41,6 +44,7 @@ import {
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createIntegrationsModule } from "../modules/integrations/index.js";
 import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
@@ -65,7 +69,10 @@ export interface StartOptions {
   /** Fixed time for tests; defaults to the system clock. */
   readonly clock?: Clock;
   /** Test-only dependency substitutions; production apps use the defaults. */
-  readonly overrides?: { readonly aiShortener?: AiShortener };
+  readonly overrides?: {
+    readonly aiShortener?: AiShortener;
+    readonly mediaFileLimits?: MediaFileLimits;
+  };
 }
 
 /** Queues that run one job at a time. */
@@ -75,6 +82,8 @@ const SERIAL_QUEUES = new Set<QueueName>([QUEUE_NAMES.maintenance]);
 const CONCURRENCY: Partial<Record<QueueName, number>> = {
   [QUEUE_NAMES.publish]: 10,
   [QUEUE_NAMES.media]: 2,
+  [QUEUE_NAMES.integrations]: 4,
+  [QUEUE_NAMES.stats]: 4,
 };
 
 /**
@@ -182,6 +191,13 @@ export async function startWorker(
       botRatePerSecond: config.botSendRatePerSecond,
       logger,
     });
+    const aiShortenerRef = { current: disabledAiShortener };
+    const forwardingAiShortener: AiShortener = {
+      get enabled() {
+        return aiShortenerRef.current.enabled;
+      },
+      shorten: (request) => aiShortenerRef.current.shorten(request),
+    };
     const posts = createPostsModule({
       db: database.db,
       redis: queueRedis,
@@ -197,19 +213,6 @@ export async function startWorker(
       rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
-    const analytics = createAnalyticsModule({
-      db: database.db,
-      logger,
-      i18n,
-      channels: channels.api,
-      posts: posts.api,
-      tenantDirectory,
-      // The worker never renders interactive post cards.
-      renderPostCard: () => Promise.resolve(),
-    });
-    posts.registerPublishGate(analytics.publishGates[0]);
-    posts.registerContentTransformer(analytics.contentTransformers[0]);
-    posts.registerPostMenuContribution(analytics.menuContribution);
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -227,17 +230,53 @@ export async function startWorker(
       mediaDir: config.mediaDir,
       richMessagesEnabled: config.richMessagesEnabled,
       mediaPreviewCodec,
-      aiShortener: options.overrides?.aiShortener ?? disabledAiShortener,
+      aiShortener: options.overrides?.aiShortener ?? forwardingAiShortener,
       apiRoot: config.telegramApiRoot,
       registerChannelCardSection: channels.registerChannelCardSection,
     });
     posts.registerRenderHooks(templates.renderHooks);
 
+    const views = createMtprotoViews(
+      config.mtprotoEnabled
+        ? {
+            apiId: config.telegramApiId as number,
+            apiHash: config.telegramApiHash as string,
+            session: config.mtprotoSession as string,
+          }
+        : undefined,
+      logger,
+    );
+    if (views) lifecycle.register("mtproto", () => views.close());
+    const analytics = createAnalyticsModule({
+      db: database.db,
+      logger,
+      i18n,
+      channels: channels.api,
+      posts: posts.api,
+      tenantDirectory,
+      templates,
+      views,
+      viewsEnabled: config.mtprotoEnabled,
+      publicBaseUrl: config.publicBaseUrl,
+      statsQueue: producer(QUEUE_NAMES.stats),
+      getBotApi,
+      rateLimiter,
+      // The worker never renders interactive post cards.
+      renderPostCard: () => Promise.resolve(),
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    posts.registerPublishGate(analytics.publishGates[0]);
+    for (const transformer of analytics.contentTransformers) {
+      posts.registerContentTransformer(transformer);
+    }
+    posts.registerPostMenuContribution(analytics.menuContribution);
+    if (analytics.publishedListener) posts.registerPublishedListener(analytics.publishedListener);
+
     const media = createMediaModule({
       db: database.db,
       logger,
       config: { mediaDir: config.mediaDir },
-      fileLimits: mediaFileLimits(config.telegramApiRoot),
+      fileLimits: options.overrides?.mediaFileLimits ?? mediaFileLimits(config.telegramApiRoot),
       mediaQueue: producer(QUEUE_NAMES.media),
       rateLimiter,
       getBotApi,
@@ -282,6 +321,30 @@ export async function startWorker(
       ...(options.clock ? { clock: options.clock } : {}),
     });
 
+    const llmClient = config.llmApiKey
+      ? createDeepSeekClient({
+          apiKey: config.llmApiKey,
+          baseUrl: config.llmBaseUrl,
+          model: config.llmModel,
+          logger,
+        })
+      : undefined;
+    const integrations = createIntegrationsModule({
+      redis: queueRedis,
+      logger,
+      i18n,
+      llmClient,
+      integrationsQueue: producer(QUEUE_NAMES.integrations),
+      posts: posts.api,
+      registerPostMenuContribution: posts.registerPostMenuContribution,
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      llmDailyLimit: config.llmDailyLimit,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    aiShortenerRef.current = integrations.aiAssistant.asShortener();
+
     const jobs: readonly JobRegistration[] = [
       ...tenants.jobs,
       ...channels.jobs,
@@ -289,12 +352,14 @@ export async function startWorker(
       ...media.jobs,
       ...audience.jobs,
       ...analytics.jobs,
+      ...integrations.jobs,
       ...posts.jobs,
     ];
     const schedulers: readonly SchedulerRegistration[] = [
       ...tenants.schedulers,
       ...channels.schedulers,
       ...templates.schedulers,
+      ...analytics.schedulers,
       ...posts.schedulers,
     ];
     for (const name of new Set<QueueName>([

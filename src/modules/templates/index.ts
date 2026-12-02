@@ -29,6 +29,7 @@ import { createLongFormatService } from "./services/long-format-service.js";
 import { createPublicCallbacksComposer } from "./handlers/public-callbacks.js";
 import { reactionsRefreshJob, type ReactionsRefreshStore } from "./jobs/reactions-refresh-job.js";
 import { createInteractionStore } from "./repositories/interaction-store.js";
+import { reactionRepository } from "./repositories/reaction-repository.js";
 import { postKeyboardRepository } from "./repositories/post-keyboard-repository.js";
 import { createTemplateStore } from "./repositories/template-store.js";
 import {
@@ -112,7 +113,17 @@ export interface TemplatesModuleDeps {
   readonly registerChannelCardSection: (section: ChannelCardSection) => void;
 }
 
+export interface ReactionSummaryEntry {
+  readonly label: string;
+  readonly count: number;
+}
+
 export interface TemplatesModule {
+  /** Reaction counters of a post as `{label, count}` rows in button order (Task 41). */
+  readonly getReactionSummary: (
+    tenantId: string,
+    postId: string,
+  ) => Promise<ReactionSummaryEntry[]>;
   readonly services: {
     readonly templates: TemplateService;
     readonly interactions: InteractionService;
@@ -245,6 +256,11 @@ export function createTemplatesModule(deps: TemplatesModuleDeps): TemplatesModul
   };
   logger.debug("templates module ready");
   return {
+    async getReactionSummary(tenantId, postId) {
+      const row = await reactionRepository.findCounters(deps.db, postId);
+      if (!row || row.tenantId !== tenantId) return [];
+      return row.emojis.map((label, index) => ({ label, count: row.counts[index] ?? 0 }));
+    },
     services: { templates, interactions, watermarks },
     composer,
     publicComposer,

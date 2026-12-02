@@ -1,18 +1,26 @@
 import { createConversation } from "@grammyjs/conversations";
+import type { Queue } from "bullmq";
+import type { FastifyInstance } from "fastify";
 import { Composer } from "grammy";
 
 import type { Database } from "../../infrastructure/db/index.js";
 import type { I18n } from "../../infrastructure/i18n/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
-import type { JobRegistration } from "../../infrastructure/queue/index.js";
+import type { MtprotoViews } from "../../infrastructure/mtproto/index.js";
+import type {
+  BotRateLimiter,
+  JobRegistration,
+  SchedulerRegistration,
+} from "../../infrastructure/queue/index.js";
 import type {
   BotContext,
   BotConversationContext,
   MenuSection,
 } from "../../infrastructure/telegram/index.js";
-import type { TenantContext } from "../../shared/index.js";
-import type { ChannelsApi, TenantDirectory } from "../channels/index.js";
-import type { PostsApi } from "../posts/index.js";
+import type { Clock, TenantContext } from "../../shared/index.js";
+import type { BotApiProvider, ChannelsApi, TenantDirectory } from "../channels/index.js";
+import type { PostPublishedListener, PostsApi } from "../posts/index.js";
+import type { TemplatesModule } from "../templates/index.js";
 import { AD_DEAL_CONVERSATION, createAdDealConversation } from "./handlers/ad-deal-conversation.js";
 import { createAdPostMenuContribution, registerAdPostMenu } from "./handlers/ad-post-menu.js";
 import {
@@ -29,6 +37,16 @@ import {
 } from "./handlers/marking-settings.js";
 import { createAdDealService, type AdDealService } from "./services/ad-deal-service.js";
 import { createAdvertiserService, type AdvertiserService } from "./services/advertiser-service.js";
+import { createClickTrackingService } from "./services/click-tracking-service.js";
+import { createPostPublishedStatsListener } from "./services/stats-service.js";
+import {
+  createMemberSnapshotJob,
+  createMemberSnapshotsFanout,
+  memberSnapshotsScheduler,
+} from "./jobs/member-snapshots-job.js";
+import { createPostStatsJob } from "./jobs/post-stats-job.js";
+import { registerClickRedirectRoute } from "./routes/click-redirect.js";
+import { registerStatsMenu } from "./handlers/stats-menu.js";
 
 export interface AnalyticsModuleDeps {
   readonly db: Database;
@@ -43,6 +61,17 @@ export interface AnalyticsModuleDeps {
     tenant: TenantContext,
     postNumber: number,
   ) => Promise<void>;
+  /** Templates for the click-tracking flag and reaction summaries (Task 41). */
+  readonly templates: Pick<TemplatesModule, "getReactionSummary" | "services">;
+  /** MTProto view client; null in the webhook server and when keys are missing. */
+  readonly views: MtprotoViews | null;
+  /** All three MTProto env keys are set (the manual button is visible). */
+  readonly viewsEnabled: boolean;
+  readonly publicBaseUrl: string | undefined;
+  readonly statsQueue: Queue;
+  readonly getBotApi: BotApiProvider;
+  readonly rateLimiter: BotRateLimiter;
+  readonly clock?: Clock;
 }
 
 export interface AnalyticsModule {
@@ -50,9 +79,16 @@ export interface AnalyticsModule {
   readonly menuSections: readonly MenuSection[];
   readonly menuContribution: ReturnType<typeof createAdPostMenuContribution>;
   readonly publishGates: readonly [AdDealService["publishGate"]];
-  readonly contentTransformers: readonly [AdDealService["labelTransformer"]];
+  readonly contentTransformers: readonly [
+    AdDealService["labelTransformer"],
+    ReturnType<typeof createClickTrackingService>["clickTransformer"],
+  ];
   readonly jobs: readonly JobRegistration[];
+  readonly schedulers: readonly SchedulerRegistration[];
   readonly routes: readonly [];
+  /** Schedules view checkpoints after publish; null without the MTProto client. */
+  readonly publishedListener: PostPublishedListener | null;
+  readonly registerRoutes: (server: FastifyInstance) => void;
   readonly services: {
     readonly adDeals: AdDealService;
     readonly advertisers: AdvertiserService;
@@ -80,6 +116,14 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     channels: deps.channels,
     posts: deps.posts,
     renderPostCard: deps.renderPostCard,
+    viewsEnabled: deps.viewsEnabled,
+  });
+  const clickTracking = createClickTrackingService({
+    db: deps.db,
+    logger,
+    publicBaseUrl: deps.publicBaseUrl,
+    templates: deps.templates.services.templates,
+    ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const menuDeps = {
     deals: adDeals,
@@ -117,6 +161,12 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
   registerAdPostMenu(composer, menuDeps);
   registerAdvertisersMenu(composer, advertiserDeps);
   registerMarkingSettings(composer, markingDeps);
+  registerStatsMenu(composer, {
+    posts: deps.posts,
+    channels: deps.channels,
+    statsQueue: deps.statsQueue,
+    viewsEnabled: deps.viewsEnabled,
+  });
 
   const visible = (ctx: BotContext) => ctx.tenant !== undefined;
   const menuSections: MenuSection[] = [
@@ -136,15 +186,53 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     },
   ];
 
+  const clock = deps.clock;
+  const jobs: JobRegistration[] = [
+    createMemberSnapshotsFanout({
+      channels: deps.channels,
+      statsQueue: deps.statsQueue,
+      logger,
+      ...(clock ? { clock } : {}),
+    }),
+    createMemberSnapshotJob({
+      db: deps.db,
+      channels: deps.channels,
+      getBotApi: deps.getBotApi,
+      rateLimiter: deps.rateLimiter,
+      logger,
+      ...(clock ? { clock } : {}),
+    }),
+    createPostStatsJob({
+      db: deps.db,
+      posts: deps.posts,
+      channels: deps.channels,
+      templates: deps.templates,
+      views: deps.views,
+      logger,
+      ...(clock ? { clock } : {}),
+    }),
+  ];
+  const publishedListener = deps.views
+    ? createPostPublishedStatsListener({
+        logger,
+        statsQueue: deps.statsQueue,
+        ...(clock ? { clock } : {}),
+      })
+    : null;
+
   logger.debug("analytics module ready");
   return {
     composer,
     menuSections,
     menuContribution,
     publishGates: [adDeals.publishGate],
-    contentTransformers: [adDeals.labelTransformer],
-    jobs: [],
+    contentTransformers: [adDeals.labelTransformer, clickTracking.clickTransformer],
+    jobs,
+    schedulers: [memberSnapshotsScheduler()],
     routes: [],
+    publishedListener,
+    registerRoutes: (server) =>
+      registerClickRedirectRoute(server, { clicks: clickTracking, logger }),
     services: { adDeals, advertisers },
   };
 }

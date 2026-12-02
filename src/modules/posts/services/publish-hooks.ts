@@ -101,10 +101,27 @@ export function postViewOf(
   };
 }
 
+/** What analytics and audience modules learn right after a post reached the channel. */
+export interface PostPublishedEvent {
+  readonly tenantId: string;
+  readonly botId: string;
+  readonly postId: string;
+  readonly postNumber: number;
+  readonly channelId: string;
+  readonly kind: "regular" | "ad";
+  readonly publishedAt: Date;
+  readonly messageIds: readonly number[];
+}
+
+export type PostPublishedListener = (event: PostPublishedEvent) => Promise<void>;
+
 export interface PublishHooks {
   registerPublishGate(gate: PublishGate): void;
   registerContentTransformer(transformer: PublishContentTransformer): void;
   registerPostMenuContribution(contribution: PostMenuContribution): void;
+  /** Post-publish observers (stats, audience); each runs isolated after the publish transaction. */
+  registerPublishedListener(listener: PostPublishedListener): void;
+  publishedListeners(): readonly PostPublishedListener[];
   /** Gates run in registration order; the first blocked result beats every wait. */
   runGates(input: PublishGateInput): Promise<PublishGateResult>;
   applyContentTransformers(input: {
@@ -119,6 +136,7 @@ export function createPublishHooks(): PublishHooks {
   const gates: PublishGate[] = [];
   const transformers: PublishContentTransformer[] = [];
   const contributions: PostMenuContribution[] = [];
+  const listeners: PostPublishedListener[] = [];
   return {
     registerPublishGate(gate) {
       gates.push(gate);
@@ -128,6 +146,12 @@ export function createPublishHooks(): PublishHooks {
     },
     registerPostMenuContribution(contribution) {
       contributions.push(contribution);
+    },
+    registerPublishedListener(listener) {
+      listeners.push(listener);
+    },
+    publishedListeners() {
+      return [...listeners];
     },
     async runGates(input) {
       let waiting: Extract<PublishGateResult, { state: "wait" }> | null = null;

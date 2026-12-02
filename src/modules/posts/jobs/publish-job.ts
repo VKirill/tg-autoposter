@@ -363,6 +363,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       }
 
       let contentToSend = rendered.value.content;
+      let keyboardToSend = rendered.value.keyboard;
       if (gateView && deps.publishHooks) {
         contentToSend = await deps.publishHooks.applyContentTransformers({
           post: gateView,
@@ -376,6 +377,22 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           return fail(post, channel, "content_invalid_after_hooks", {
             messageKey: "posts-publish-content-invalid",
           });
+        }
+        // Content transformers may rewrite url buttons (click tracking). The first
+        // rows of the rendered keyboard mirror `content.buttons` row-major, so the
+        // transformed rows replace them while reaction and callback rows stay.
+        if (
+          contentToSend.buttons !== rendered.value.content.buttons &&
+          rendered.value.keyboard.length >= rendered.value.content.buttons.length &&
+          rendered.value.keyboard.length > 0
+        ) {
+          const head = contentToSend.buttons.map((row) =>
+            row.map((button) => ({ text: button.text, url: button.url })),
+          );
+          keyboardToSend = [
+            ...head,
+            ...rendered.value.keyboard.slice(rendered.value.content.buttons.length),
+          ];
         }
       }
 
@@ -409,7 +426,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           handle.api,
           channel.telegramChatId,
           toSendPlan(contentToSend, post.options, {
-            inlineKeyboard: rendered.value.keyboard,
+            inlineKeyboard: keyboardToSend,
           }),
         );
       } catch (error) {
@@ -474,6 +491,27 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         "post published",
       );
       const row = published ?? claimed;
+      if (deps.publishHooks) {
+        for (const listener of deps.publishHooks.publishedListeners()) {
+          try {
+            await listener({
+              tenantId: row.tenantId,
+              botId: channel.botId,
+              postId: row.id,
+              postNumber: row.number,
+              channelId: channel.id,
+              kind: row.kind === "ad" ? "ad" : "regular",
+              publishedAt: row.publishedAt ?? clock.now(),
+              messageIds,
+            });
+          } catch (error) {
+            log.warn(
+              { err: error, listener: listener.name || "anonymous", postId: row.id },
+              "published listener failed",
+            );
+          }
+        }
+      }
       try {
         await hooks().afterPublish({
           tenantId: row.tenantId,

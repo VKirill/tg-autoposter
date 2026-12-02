@@ -67,3 +67,9 @@ analytics-marking-require-off = erid не обязателен
 analytics-marking-ask-template = Шаблон подписи. Можно: {"{"}legal_name{"}"}, {"{"}advertiser{"}"}, {"{"}inn{"}"}, {"{"}erid{"}"}
 analytics-marking-template-invalid = В шаблоне неизвестная подстановка или он длиннее 300 символов
 analytics-marking-preview = Пример: { $label }
+
+# Post view statistics (MTProto)
+analytics-btn-refresh-stats = 👁 Обновить просмотры
+analytics-stats-refreshing = Обновляю статистику…
+analytics-stats-captured = 👁 /post{ $postNo }: { $views } просмотров, { $forwards } пересылок, { $clicks } переходов
+analytics-stats-unavailable = просмотры недоступны

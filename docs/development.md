@@ -36,13 +36,31 @@ Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty 
 | `BOT_SEND_RATE_PER_SECOND` | no       | `25`                                       | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)                                                                                                                                 |
 | `RICH_MESSAGES_ENABLED`    | no       | `false`                                    | Offer rich messages as a long-post format                                                                                                                                                                         |
 | `MEDIA_DIR`                | no       | `/data/media`                              | Directory for media temp files, link-preview images and watermark cache                                                                                                                                           |
+| `LLM_API_KEY`              | no       | —                                          | DeepSeek API key; empty hides AI buttons                                                                                                                                                                          |
+| `LLM_BASE_URL`             | no       | `https://api.deepseek.com`                 | OpenAI-compatible base URL                                                                                                                                                                                        |
+| `LLM_MODEL`                | no       | `deepseek-flash`                           | Model id                                                                                                                                                                                                          |
+| `LLM_DAILY_LIMIT`          | no       | `30`                                       | AI requests per user per day                                                                                                                                                                                      |
 | `BOT_TOKEN`                | no       | —                                          | Primary bot token from @BotFather. Without it no bot runs (WARN at startup). Required when `HOSTED_MODE=true`                                                                                                     |
 | `ADMIN_TELEGRAM_IDS`       | no       | —                                          | Comma-separated Telegram user ids of instance admins; the first one owns the instance. Empty: the first `/start` claims a self-hosted instance                                                                    |
 | `HOSTED_MODE`              | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                                                                  |
 | `UPDATES_MODE`             | no       | `auto`                                     | `auto`, `webhook` or `polling`. `auto` picks `webhook` when `PUBLIC_BASE_URL` is set. `webhook` requires `PUBLIC_BASE_URL`, and it must be `https://` unless `TELEGRAM_API_ROOT` points to a Local Bot API server |
 | `SOURCE_CODE_URL`          | no       | `https://github.com/VKirill/tg-autoposter` | Link shown to users who open a private instance                                                                                                                                                                   |
+| `TELEGRAM_API_ID`          | no       | —                                          | my.telegram.org app id; Local Bot API and MTProto views                                                                                                                                                           |
+| `TELEGRAM_API_HASH`        | no       | —                                          | my.telegram.org app hash (secret)                                                                                                                                                                                 |
+| `MTPROTO_SESSION`          | no       | —                                          | MTProto service session for post views (secret; `pnpm mtproto:login`)                                                                                                                                             |
 
 Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HTTP_HOST_PORT`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`; see [Deployment](deployment.md).
+
+## Post views (optional MTProto)
+
+Post views and forwards come from a service account over MTProto (`teleproto`); the Bot API does not expose them. The feature stays invisible until `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `MTPROTO_SESSION` are all set.
+
+1. Use a dedicated Telegram account, not your personal one, and join it to the private channels you track (public channels resolve by username).
+2. Create an app at my.telegram.org for the api id and hash.
+3. Run `pnpm mtproto:login` and sign in as the service account; the script prints one `MTPROTO_SESSION=…` line.
+4. Store the session in `bb env-catalog`; never commit it or paste it into chats.
+
+The worker schedules view capture at 1 h, 24 h and 48 h after publish, so first views appear about an hour after the post. Published post cards show a 👁 refresh button to members with the `view_stats` permission while the keys are set. A revoked session logs one ERROR `mtproto session invalid` and rows are stored without views; log in again and update the variable.
 
 ## Processes
 

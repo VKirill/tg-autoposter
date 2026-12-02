@@ -71,6 +71,8 @@ export interface PostQueryService {
     query: { channelIds?: string[]; from: Date; to: Date; statuses: PostStatus[] },
   ): Promise<PostSummary[]>;
   getPostContent(tenantId: string, postId: string): Promise<PostContentJson | null>;
+  /** Plain texts of the newest published posts of one channel, for style examples. */
+  listRecentPublishedTexts(tenantId: string, channelId: string, limit: number): Promise<string[]>;
   /** May this user see the post (tenant admins: all; members: their channels and own drafts). */
   canView(tenant: TenantContext, post: PostRow): Promise<boolean>;
 }
@@ -233,6 +235,10 @@ export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
       const post = await postRepository.findPostById(db, tenantId, postId);
       if (!post?.noteId) return null;
       return (await noteRepository.findNoteById(db, tenantId, post.noteId))?.content ?? null;
+    },
+
+    async listRecentPublishedTexts(tenantId, channelId, limit) {
+      return postRepository.listRecentPublishedTexts(db, tenantId, channelId, limit);
     },
   };
   return service;

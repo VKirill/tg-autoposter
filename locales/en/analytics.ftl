@@ -67,3 +67,9 @@ analytics-marking-require-off = erid optional
 analytics-marking-ask-template = Label template. Allowed: {"{"}legal_name{"}"}, {"{"}advertiser{"}"}, {"{"}inn{"}"}, {"{"}erid{"}"}
 analytics-marking-template-invalid = The template has an unknown placeholder or is longer than 300 characters
 analytics-marking-preview = Example: { $label }
+
+# Post view statistics (MTProto)
+analytics-btn-refresh-stats = 👁 Refresh views
+analytics-stats-refreshing = Refreshing stats…
+analytics-stats-captured = 👁 /post{ $postNo }: { $views } views, { $forwards } forwards, { $clicks } clicks
+analytics-stats-unavailable = views unavailable

@@ -14,6 +14,7 @@ import {
   type AdDealConversationArg,
   type AdDealStep,
 } from "./ad-deal-conversation.js";
+import { statsRefreshCallback } from "./stats-menu.js";
 
 const AD_CALLBACK = /^ad\|(\d+)\|(.+)$/;
 const VISIBLE_STATUSES = new Set(["draft", "scheduled", "published"]);
@@ -28,6 +29,17 @@ export interface AdPostMenuDeps {
     tenant: TenantContext,
     postNo: number,
   ) => Promise<void>;
+  /** Manual stats refresh on published cards while the MTProto keys are configured (Task 41). */
+  readonly viewsEnabled?: boolean;
+}
+
+async function canViewStats(
+  channels: AdPostMenuDeps["channels"],
+  actor: TenantContext,
+  channelId: string | null,
+): Promise<boolean> {
+  if (channelId) return (await channels.requirePermission(actor, channelId, "view_stats")).ok;
+  return channels.hasAnyPermission(actor, "view_stats");
 }
 
 function moneyLocale(t: Translate): string {
@@ -54,12 +66,26 @@ export function createAdPostMenuContribution(deps: AdPostMenuDeps): PostMenuCont
     order: 300,
     async buttons(view, actor, t) {
       if (!VISIBLE_STATUSES.has(view.status)) return [];
-      if (!(await canManageAds(deps.channels, actor, view.channelId))) return [];
+      const rows: { text: string; callback_data: string }[][] = [];
+      if (
+        deps.viewsEnabled === true &&
+        view.status === "published" &&
+        (await canViewStats(deps.channels, actor, view.channelId))
+      ) {
+        rows.push([
+          {
+            text: t("analytics-btn-refresh-stats"),
+            callback_data: statsRefreshCallback(view.number),
+          },
+        ]);
+      }
+      if (!(await canManageAds(deps.channels, actor, view.channelId))) return rows;
       if (view.kind === "regular") {
-        return [[{ text: t("analytics-btn-ad"), callback_data: cb(view.number, "t") }]];
+        return [...rows, [{ text: t("analytics-btn-ad"), callback_data: cb(view.number, "t") }]];
       }
       const dealView = await deps.deals.getDealView(view.tenantId, view.id);
       return [
+        ...rows,
         [{ text: t("analytics-btn-ad-on"), callback_data: cb(view.number, "x") }],
         [
           {

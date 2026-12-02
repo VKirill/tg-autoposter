@@ -41,6 +41,10 @@ describe("parseConfig", () => {
       "ENCRYPTION_KEY_PREVIOUS",
       "BOT_TOKEN",
       "ADMIN_TELEGRAM_IDS",
+      "LLM_API_KEY",
+      "TELEGRAM_API_ID",
+      "TELEGRAM_API_HASH",
+      "MTPROTO_SESSION",
     ]);
   });
 
@@ -66,6 +70,10 @@ describe("parseConfig", () => {
       ENCRYPTION_KEY_PREVIOUS: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
       BOT_TOKEN: BOT_TOKEN,
       ADMIN_TELEGRAM_IDS: "1",
+      LLM_API_KEY: "llm-test-key",
+      TELEGRAM_API_ID: "123456",
+      TELEGRAM_API_HASH: "0123456789abcdef0123456789abcdef",
+      MTPROTO_SESSION: "1AAWZF8test-session-value",
     });
     expect(config.httpPort).toBe(8080);
     expect(config.shutdownTimeoutMs).toBe(2500);
@@ -202,6 +210,33 @@ describe("long posts and media storage", () => {
   });
 });
 
+describe("LLM settings", () => {
+  it("applies DeepSeek defaults and keeps the key out of describeConfig", () => {
+    const config = parseConfig(validEnv);
+    expect(config.llmApiKey).toBeUndefined();
+    expect(config.llmBaseUrl).toBe("https://api.deepseek.com");
+    expect(config.llmModel).toBe("deepseek-flash");
+    expect(config.llmDailyLimit).toBe(30);
+    expect(describeConfig(config).llm).toBe(false);
+
+    const configured = parseConfig({ ...validEnv, LLM_API_KEY: "llm-test-key" });
+    expect(configured.llmApiKey).toBe("llm-test-key");
+    expect(describeConfig(configured).llm).toBe(true);
+    expect(JSON.stringify(describeConfig(configured))).not.toContain("llm-test-key");
+  });
+
+  it("rejects LLM_DAILY_LIMIT=0 with the key name", () => {
+    const error = captureError({ ...validEnv, LLM_DAILY_LIMIT: "0" });
+    expect(error.issues.map((issue) => issue.key)).toContain("LLM_DAILY_LIMIT");
+  });
+
+  it("treats a blank LLM_API_KEY as unset and reports it as an optional key", () => {
+    const config = parseConfig({ ...validEnv, LLM_API_KEY: "  " });
+    expect(config.llmApiKey).toBeUndefined();
+    expect(config.unsetOptionalKeys).toContain("LLM_API_KEY");
+  });
+});
+
 describe("describeConfig", () => {
   it("contains only non-secret keys", () => {
     const summary = describeConfig(parseConfig(validEnv));
@@ -215,6 +250,7 @@ describe("describeConfig", () => {
       telegramApiRoot: "https://api.telegram.org",
       richMessagesEnabled: false,
       mediaDir: "/data/media",
+      llm: false,
       hostedMode: false,
       updatesMode: "polling",
       adminCount: 0,
@@ -227,6 +263,45 @@ describe("describeConfig", () => {
     const summary = describeConfig(parseConfig({ ...validEnv, BOT_TOKEN }));
     expect(summary.primaryBotConfigured).toBe(true);
     expect(JSON.stringify(summary)).not.toContain(BOT_TOKEN);
+  });
+});
+
+describe("MTProto post views", () => {
+  const api = {
+    TELEGRAM_API_ID: "123456",
+    TELEGRAM_API_HASH: "0123456789abcdef0123456789abcdef",
+    MTPROTO_SESSION: "1AAWZF8test-session-value",
+  };
+
+  it("is disabled when any key is unset and enabled when all three are set", () => {
+    expect(parseConfig(validEnv).mtprotoEnabled).toBe(false);
+    const config = parseConfig({ ...validEnv, ...api });
+    expect(config).toMatchObject({
+      telegramApiId: 123456,
+      telegramApiHash: api.TELEGRAM_API_HASH,
+      mtprotoSession: api.MTPROTO_SESSION,
+      mtprotoEnabled: true,
+    });
+  });
+
+  it("requires the api id and hash when the session is set, without leaking it", () => {
+    const error = captureError({ ...validEnv, MTPROTO_SESSION: api.MTPROTO_SESSION });
+    expect(error.message).toContain(
+      "MTPROTO_SESSION: requires TELEGRAM_API_ID and TELEGRAM_API_HASH",
+    );
+    expect(error.message).not.toContain(api.MTPROTO_SESSION);
+  });
+
+  it("rejects TELEGRAM_API_ID=0", () => {
+    const error = captureError({ ...validEnv, TELEGRAM_API_ID: "0" });
+    expect(error.issues.map((issue) => issue.key)).toContain("TELEGRAM_API_ID");
+  });
+
+  it("never describes the MTProto secrets", () => {
+    const summary = describeConfig(parseConfig({ ...validEnv, ...api }));
+    const serialized = JSON.stringify(summary);
+    expect(serialized).not.toContain(api.TELEGRAM_API_HASH);
+    expect(serialized).not.toContain(api.MTPROTO_SESSION);
   });
 });
 

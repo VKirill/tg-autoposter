@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
 
 import Fastify, { type FastifyReply } from "fastify";
 import type { BotFullInfo, ChatMember, Message, Update } from "grammy/types";
@@ -26,11 +27,26 @@ export interface FakeChat {
   readonly linkedChatId?: number;
 }
 
+export interface FakeUpload {
+  readonly field: string;
+  readonly fileName: string;
+  readonly size: number;
+  readonly bytes: Buffer;
+}
+
 export interface FakeCall {
   readonly botId: number;
   readonly method: string;
   readonly params: Readonly<Record<string, unknown>>;
+  readonly files?: readonly FakeUpload[];
   readonly at: number;
+}
+
+export interface FakeFileInput {
+  readonly content?: Buffer;
+  readonly filePath?: string;
+  readonly fileUniqueId?: string;
+  readonly fileSize?: number;
 }
 
 export interface InjectedError {
@@ -65,7 +81,7 @@ export interface FakeBotApi {
   addChat(chat: FakeChat): void;
   setMember(chatId: number, member: ChatMember): void;
   setMemberCount(chatId: number, count: number): void;
-  addFile(fileId: string, file: { filePath: string; content: Buffer; fileSize?: number }): void;
+  addFile(fileId: string, file: FakeFileInput): void;
   fileDownloadCount(): number;
   injectError(error: InjectedError): void;
   /** The next `times` matching calls are recorded, then the connection is closed without an answer. */
@@ -108,6 +124,13 @@ interface BotState {
 }
 
 type Params = Record<string, unknown>;
+type StoredFile = {
+  readonly filePath: string;
+  readonly content?: Buffer;
+  readonly fileUniqueId?: string;
+  readonly fileSize?: number;
+};
+const MULTIPART_FILES = Symbol("fake-bot-api-multipart-files");
 
 const SEND_MEDIA_FIELD: Record<string, string> = {
   sendPhoto: "photo",
@@ -177,7 +200,7 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
   const chats = new Map<number, FakeChat>();
   const members = new Map<string, ChatMember>();
   const memberCounts = new Map<number, number>();
-  const files = new Map<string, { filePath: string; content: Buffer; fileSize?: number }>();
+  const files = new Map<string, StoredFile>();
   const filesByPath = new Map<string, Buffer>();
   const messageCounters = new Map<number, number>();
   const sentMessages = new Map<number, Set<number>>();
@@ -242,11 +265,11 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     return next;
   }
 
-  function fakeFile(kind: string) {
+  function fakeFile(_kind: string) {
     fileCounter += 1;
     return {
-      file_id: `fake-${kind}-${fileCounter}`,
-      file_unique_id: `fake-uniq-${kind}-${fileCounter}`,
+      file_id: `up-${fileCounter}`,
+      file_unique_id: `upu-${fileCounter}`,
     };
   }
 
@@ -263,10 +286,17 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     if (params.message_thread_id !== undefined) base.message_thread_id = params.message_thread_id;
     if (params.reply_markup !== undefined) base.reply_markup = params.reply_markup;
     const field = SEND_MEDIA_FIELD[method];
-    if (field === "photo") {
-      base.photo = [{ ...fakeFile("photo"), width: 1280, height: 720 }];
-    } else if (field) {
-      base[field] = { ...fakeFile(field) };
+    const sentFile = field ? params[field] : undefined;
+    const parts =
+      typeof sentFile === "string"
+        ? { file_id: sentFile, file_unique_id: `uniq-${sentFile}` }
+        : field
+          ? fakeFile(field)
+          : null;
+    if (field === "photo" && parts) {
+      base.photo = [{ ...parts, width: 1280, height: 720 }];
+    } else if (field && parts) {
+      base[field] = { ...parts };
     }
     return base as unknown as Message;
   }
@@ -305,13 +335,15 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
         return message(bot, params, method);
       case "sendMediaGroup": {
         const media = Array.isArray(params.media) ? (params.media as Params[]) : [];
-        return media.map((item) =>
-          message(
+        return media.map((item) => {
+          const methodName = item.type === "photo" ? "sendPhoto" : "sendVideo";
+          const field = methodName === "sendPhoto" ? "photo" : "video";
+          return message(
             bot,
-            { ...params, caption: item.caption },
-            item.type === "photo" ? "sendPhoto" : "sendDocument",
-          ),
-        );
+            { ...params, caption: item.caption, [field]: item.media },
+            methodName,
+          );
+        });
       }
       case "copyMessages":
       case "forwardMessages": {
@@ -397,10 +429,11 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
         const fileId = String(params.file_id);
         const file = files.get(fileId);
         if (!file) throw new ApiError(400, "Bad Request: invalid file_id");
+        const size = file.fileSize ?? file.content?.length;
         return {
           file_id: fileId,
-          file_unique_id: `uniq-${fileId}`,
-          file_size: file.fileSize ?? file.content.length,
+          file_unique_id: file.fileUniqueId ?? `uniq-${fileId}`,
+          ...(size === undefined ? {} : { file_size: size }),
           file_path: file.filePath,
         };
       }
@@ -436,18 +469,23 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       const contentType = String(request.headers["content-type"]);
       new Request("http://fake", { method: "POST", headers: { "content-type": contentType }, body })
         .formData()
-        .then((form) => {
+        .then(async (form) => {
           const params: Params = {};
           const uploads = new Map<string, { fileName: string; size: number }>();
+          const multipartFiles: FakeUpload[] = [];
           for (const [key, value] of form.entries()) {
             if (typeof value === "string") {
               params[key] = tryJson(value);
             } else {
+              const bytes = Buffer.from(await value.arrayBuffer());
               uploads.set(key, { fileName: value.name, size: value.size });
+              multipartFiles.push({ field: key, fileName: value.name, size: value.size, bytes });
             }
           }
           // grammY sends `field: "attach://<part>"` and the file as part `<part>`.
-          done(null, resolveAttachments(params, uploads) as Params);
+          const resolved = resolveAttachments(params, uploads) as Params;
+          Object.defineProperty(resolved, MULTIPART_FILES, { value: multipartFiles });
+          done(null, resolved);
         })
         .catch((error: Error) => done(error, undefined));
     },
@@ -463,7 +501,16 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
         return reply(res, new ApiError(401, "Unauthorized"));
       }
       const params = (request.body ?? {}) as Params;
-      recorded.push({ botId, method, params, at: Date.now() });
+      const multipartFiles = (
+        request.body as Record<typeof MULTIPART_FILES, FakeUpload[]> | null
+      )?.[MULTIPART_FILES];
+      recorded.push({
+        botId,
+        method,
+        params,
+        ...(multipartFiles?.length ? { files: multipartFiles } : {}),
+        at: Date.now(),
+      });
       if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
 
       const drop = drops.find(
@@ -559,8 +606,17 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       memberCounts.set(chatId, count);
     },
     addFile(fileId, file) {
-      files.set(fileId, file);
-      filesByPath.set(file.filePath, file.content);
+      const filePath = file.filePath ?? `files/${fileId}`;
+      let fileSize = file.fileSize ?? file.content?.length;
+      if (fileSize === undefined && filePath.startsWith("/")) {
+        try {
+          fileSize = statSync(filePath).size;
+        } catch {
+          fileSize = undefined;
+        }
+      }
+      files.set(fileId, { ...file, filePath, ...(fileSize === undefined ? {} : { fileSize }) });
+      if (file.content) filesByPath.set(filePath, file.content);
     },
     fileDownloadCount() {
       return fileDownloads;

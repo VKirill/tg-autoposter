@@ -68,7 +68,7 @@ type WriteResult = Promise<Result<TemplateState, DomainError>>;
 
 export interface TemplateService {
   getTemplate(
-    tenant: TenantContext,
+    tenant: Pick<TenantContext, "tenantId">,
     channelId: string,
     profile: TemplateProfile,
   ): Promise<TemplateState>;

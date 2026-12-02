@@ -35,6 +35,8 @@ The named volume `media-data` is mounted at `/data/media` in `webhook-server` an
 
 App services read `../.env` (relative to `docker/`; override with `APP_ENV_FILE`). Inside the stack, `DATABASE_URL` points to `postgres:5432` and `REDIS_URL` to `redis:6379`. Every service uses the `json-file` log driver capped at 10 MB × 5 files.
 
+The app containers now also read `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` themselves (Local Bot API login and optional MTProto post views). They must be empty or valid: a placeholder such as `0` stops startup because the id fails validation. With `MTPROTO_SESSION` set, both other keys are required. The `/r/` click-redirect route is public, rate-limited to 60 requests per minute per IP and logged by Angie; only the 8-character code reaches the access log, never target urls.
+
 ## Staging on OVH
 
 | Item             | Value                                                                                                                                                                                                          |

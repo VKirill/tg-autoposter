@@ -41,6 +41,12 @@ export const REDACT_PATHS = [
   "*.encryptedToken",
   "apiKey",
   "*.apiKey",
+  "apiHash",
+  "*.apiHash",
+  "telegramApiHash",
+  "*.telegramApiHash",
+  "mtprotoSession",
+  "*.mtprotoSession",
   "notionToken",
   "*.notionToken",
   "privateKey",
@@ -49,6 +55,12 @@ export const REDACT_PATHS = [
   "*.session",
   "serviceAccount",
   "*.serviceAccount",
+  "prompt",
+  "*.prompt",
+  "completion",
+  "*.completion",
+  "llmApiKey",
+  "*.llmApiKey",
 ] as const;
 
 const QUERY_PATTERN = /\?.*$/s;

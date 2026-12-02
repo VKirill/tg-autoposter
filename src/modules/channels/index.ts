@@ -20,6 +20,7 @@ import { createTeamService, type TeamService } from "./services/team-service.js"
 import type { BotApiProvider, TenantDirectory } from "./types.js";
 
 import { createChannelCardSections, type ChannelCardSection } from "./handlers/card-sections.js";
+import { channelRepository } from "./repositories/channel-repository.js";
 export {
   CHANNEL_KINDS,
   DEACTIVATION_REASONS,
@@ -60,6 +61,14 @@ export interface ChannelsApi {
   readonly getChannelByNumber: ChannelService["getChannelByNumber"];
   readonly getChannelByChat: ChannelService["getChannelByChat"];
   readonly listChannels: ChannelService["listChannels"];
+  /**
+   * Cross-tenant keyset paging over active channels for maintenance fan-out jobs.
+   * Rows carry only what the fan-out needs; consumers load details per tenant.
+   */
+  readonly listActiveChannelsPage: (
+    afterId: string | null,
+    limit: number,
+  ) => Promise<readonly { readonly id: string; readonly tenantId: string }[]>;
   readonly notifyUsers: ChannelNotifier["notifyUsers"];
   readonly notifyTenantAdmins: ChannelNotifier["notifyTenantAdmins"];
   readonly requirePermission: TeamService["requirePermission"];
@@ -181,6 +190,10 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
       getChannelByNumber: service.getChannelByNumber,
       getChannelByChat: service.getChannelByChat,
       listChannels: service.listChannels,
+      async listActiveChannelsPage(afterId, limit) {
+        const rows = await channelRepository.listActivePage(deps.db, afterId, limit);
+        return rows.map((row) => ({ id: row.id, tenantId: row.tenantId }));
+      },
       notifyUsers: notifier.notifyUsers,
       notifyTenantAdmins: notifier.notifyTenantAdmins,
       requirePermission: team.requirePermission,

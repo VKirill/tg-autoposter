@@ -13,8 +13,9 @@ import {
   startHttpServer,
 } from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
+import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
-import { mediaFileLimits } from "../infrastructure/media/index.js";
+import { mediaFileLimits, type MediaFileLimits } from "../infrastructure/media/index.js";
 import type { Clock } from "../shared/index.js";
 import {
   QUEUE_NAMES,
@@ -45,6 +46,7 @@ import {
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createIntegrationsModule } from "../modules/integrations/index.js";
 import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
@@ -76,7 +78,10 @@ export interface StartOptions {
   /** Fixed time for tests; defaults to the system clock. */
   readonly clock?: Clock;
   /** Test-only dependency substitutions; production apps use the defaults. */
-  readonly overrides?: { readonly aiShortener?: AiShortener };
+  readonly overrides?: {
+    readonly aiShortener?: AiShortener;
+    readonly mediaFileLimits?: MediaFileLimits;
+  };
 }
 
 /** Where Telegram sends updates, resolved from the config. */
@@ -215,6 +220,13 @@ export async function startWebhookServer(
       botRatePerSecond: config.botSendRatePerSecond,
       logger,
     });
+    const aiShortenerRef = { current: disabledAiShortener };
+    const forwardingAiShortener: AiShortener = {
+      get enabled() {
+        return aiShortenerRef.current.enabled;
+      },
+      shorten: (request) => aiShortenerRef.current.shorten(request),
+    };
     const posts = createPostsModule({
       db: database.db,
       redis,
@@ -227,19 +239,8 @@ export async function startWebhookServer(
       rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
-    const analytics = createAnalyticsModule({
-      db: database.db,
-      logger,
-      i18n,
-      channels: channels.api,
-      posts: posts.api,
-      tenantDirectory,
-      renderPostCard: (ctx, tenant, postNumber) => posts.renderPostCard(ctx, tenant, postNumber),
-    });
-    posts.registerPublishGate(analytics.publishGates[0]);
-    posts.registerContentTransformer(analytics.contentTransformers[0]);
-    posts.registerPostMenuContribution(analytics.menuContribution);
-    menuRegistry.add(analytics.menuSections);
+    const statsQueue = createQueue(QUEUE_NAMES.stats, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.stats}`, () => statsQueue.close());
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -257,16 +258,39 @@ export async function startWebhookServer(
       mediaDir: config.mediaDir,
       richMessagesEnabled: config.richMessagesEnabled,
       mediaPreviewCodec,
-      aiShortener: options.overrides?.aiShortener ?? disabledAiShortener,
+      aiShortener: options.overrides?.aiShortener ?? forwardingAiShortener,
       apiRoot: config.telegramApiRoot,
       registerChannelCardSection: channels.registerChannelCardSection,
     });
     posts.registerRenderHooks(templates.renderHooks);
+    const analytics = createAnalyticsModule({
+      db: database.db,
+      logger,
+      i18n,
+      channels: channels.api,
+      posts: posts.api,
+      tenantDirectory,
+      templates,
+      views: null,
+      viewsEnabled: config.mtprotoEnabled,
+      publicBaseUrl: config.publicBaseUrl,
+      statsQueue,
+      getBotApi,
+      rateLimiter,
+      renderPostCard: (ctx, tenant, postNumber) => posts.renderPostCard(ctx, tenant, postNumber),
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    posts.registerPublishGate(analytics.publishGates[0]);
+    for (const transformer of analytics.contentTransformers) {
+      posts.registerContentTransformer(transformer);
+    }
+    posts.registerPostMenuContribution(analytics.menuContribution);
+    menuRegistry.add(analytics.menuSections);
     const media = createMediaModule({
       db: database.db,
       logger,
       config: { mediaDir: config.mediaDir },
-      fileLimits: mediaFileLimits(config.telegramApiRoot),
+      fileLimits: options.overrides?.mediaFileLimits ?? mediaFileLimits(config.telegramApiRoot),
       mediaQueue,
       rateLimiter,
       getBotApi,
@@ -314,6 +338,32 @@ export async function startWebhookServer(
     channels.registerChannelCardSection(audience.cardSection);
     menuRegistry.add(audience.menuSections);
 
+    const llmClient = config.llmApiKey
+      ? createDeepSeekClient({
+          apiKey: config.llmApiKey,
+          baseUrl: config.llmBaseUrl,
+          model: config.llmModel,
+          logger,
+        })
+      : undefined;
+    const integrations = createIntegrationsModule({
+      redis,
+      logger,
+      i18n,
+      llmClient,
+      integrationsQueue,
+      posts: posts.api,
+      registerPostMenuContribution: posts.registerPostMenuContribution,
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      llmDailyLimit: config.llmDailyLimit,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    aiShortenerRef.current = integrations.aiAssistant.asShortener();
+    for (const section of integrations.cardSections) channels.registerChannelCardSection(section);
+    menuRegistry.add(integrations.menuSections);
+
     // Module composers in index.md order: channels first, posts last.
     const pipeline = createBotPipeline({
       i18n,
@@ -327,6 +377,7 @@ export async function startWebhookServer(
         media.composer,
         audience.composer,
         analytics.composer,
+        integrations.composer,
         posts.composer,
       ],
     });
@@ -348,6 +399,8 @@ export async function startWebhookServer(
     lifecycle.register("http", () => server.close());
     await registerRateLimit(server, { redis });
     templates.registerRoutes(server);
+    integrations.registerRoutes(server);
+    analytics.registerRoutes(server);
     if (updates.mode === "webhook") {
       registerWebhookRoute(server, {
         registry,

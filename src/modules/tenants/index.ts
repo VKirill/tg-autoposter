@@ -1,7 +1,7 @@
 import { Composer, type MiddlewareFn } from "grammy";
 
 import type { SecretBox } from "../../infrastructure/crypto/index.js";
-import type { Database } from "../../infrastructure/db/index.js";
+import type { Database, DbOrTx } from "../../infrastructure/db/index.js";
 import type { I18n, Locale } from "../../infrastructure/i18n/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
 import type {
@@ -34,6 +34,9 @@ import { createInstanceService, type InstanceService } from "./services/instance
 import { createOnboardingService } from "./services/onboarding-service.js";
 import { createOwnerNotifier, type OwnerNotifier } from "./services/owner-notifier.js";
 import { createWebhookHealthJob, webhookHealthScheduler } from "./jobs/webhook-health-job.js";
+import { telegramUserRepository } from "./repositories/telegram-user-repository.js";
+import { tenantCounterRepository } from "./repositories/tenant-counter-repository.js";
+import { tenantRepository } from "./repositories/tenant-repository.js";
 import {
   createTelegramUserService,
   type TelegramUserService,
@@ -104,6 +107,16 @@ export interface TenantsModule {
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
   registerMemberResolver(resolver: MemberResolver): void;
+  /** Owner and admins of the tenant (Telegram user ids). */
+  listTenantAdminIds(tenantId: string): Promise<readonly number[]>;
+  /** Name fields of a known Telegram user; `null` if never seen. */
+  describeUser(
+    telegramUserId: number,
+  ): Promise<{ firstName: string | null; username: string | null } | null>;
+  /** Chosen language, else Telegram language, else the default locale. */
+  getUserLocale(telegramUserId: number): Promise<Locale>;
+  /** Next per-tenant human number for `kind` (`channel`, `post`, ...); runs inside `db` (may be a transaction). */
+  nextTenantNumber(db: DbOrTx, tenantId: string, kind: string): Promise<number>;
 }
 
 /** Tenants, their users and bots, onboarding, access and the main menu. */
@@ -189,5 +202,13 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     jobs: [webhookHealth.registration],
     schedulers: [webhookHealthScheduler],
     registerMemberResolver: (resolver) => access.registerMemberResolver(resolver),
+    listTenantAdminIds: (tenantId) => tenantRepository.listAdminIds(db, tenantId),
+    async describeUser(telegramUserId) {
+      const row = await telegramUserRepository.findById(db, telegramUserId);
+      return row ? { firstName: row.firstName, username: row.username } : null;
+    },
+    getUserLocale: (telegramUserId) => users.getLocale(telegramUserId, undefined),
+    nextTenantNumber: (tx, tenantId, kind) =>
+      tenantCounterRepository.nextNumber(tx, tenantId, kind),
   };
 }

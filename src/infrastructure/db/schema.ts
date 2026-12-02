@@ -3,3 +3,4 @@
  * this file re-exports them so drizzle-kit and the Drizzle client see one schema.
  */
 export * from "../../modules/tenants/schema.js";
+export * from "../../modules/channels/schema.js";

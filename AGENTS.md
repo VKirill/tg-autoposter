@@ -27,6 +27,8 @@ tg-autoposter/
 │   ├── apps/                   # Composition roots (process entry points)
 │   │   ├── webhook-server.ts   # Health, webhooks or polling for all active bots, primary bot bootstrap
 │   │   ├── bot-pipeline.ts     # Per-bot middleware order and error boundary
+│   │   ├── tenant-directory.ts # Adapter: tenants public API → what other modules need
+│   │   ├── bot-api-provider.ts # Bot API by bot id for modules (no tokens)
 │   │   ├── worker.ts           # BullMQ workers: system, maintenance (hourly webhook-health)
 │   │   ├── migrate.ts          # One-shot migration runner
 │   │   ├── bootstrap.ts        # Config + process logger, main-module check
@@ -42,10 +44,11 @@ tg-autoposter/
 │   │   └── http/               # Fastify server, error handler (DomainError → 4xx), health routes
 │   ├── shared/                 # Result, DomainError, TenantContext, clock, time zones, withTimeout
 │   └── modules/
-│       └── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
+│       ├── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
+│       └── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check
 ├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
-│   └── support/                # Fake Bot API server, update builders, bot harness
+│   └── support/                # Fake Bot API server, update builders, bot harness, channel fixtures
 ├── drizzle/                    # SQL migrations and drizzle-kit metadata
 ├── docker/
 │   ├── Dockerfile              # One image for all roles

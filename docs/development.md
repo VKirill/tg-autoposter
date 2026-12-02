@@ -51,6 +51,22 @@ Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
 
+## Modules
+
+| Module     | Owns                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| `tenants`  | Tenants, Telegram users, bots and their tokens, onboarding, access check, main menu, `/lang`, `/bot`   |
+| `channels` | Channels, groups and forums of a bot, the bot's rights there, team roles and permissions, invite links |
+
+Module composers run in this order after the tenants composer: `channels`, then later modules.
+
+## Scheduled Maintenance Jobs
+
+| Scheduler id                 | Queue / job                      | When                                 |
+| ---------------------------- | -------------------------------- | ------------------------------------ |
+| `maintenance-webhook-health` | `maintenance` / `webhook-health` | Every hour                           |
+| `maintenance-rights-check`   | `maintenance` / `rights-check`   | Daily at 06:00 in `DEFAULT_TIMEZONE` |
+
 ## Logging and Redaction
 
 Logs are JSON lines from pino on stdout: `{ level, time, service, version, msg, ...context }`. In development they are pretty-printed.

@@ -1,3 +1,9 @@
+export {
+  CALLBACK_DATA_MAX_BYTES,
+  encodeCallbackData,
+  parseCallbackData,
+  type ParsedCallbackData,
+} from "./callback-data.js";
 export { TimeoutError, withTimeout } from "./async.js";
 export { DomainError, type DomainErrorParams } from "./domain-error.js";
 export {

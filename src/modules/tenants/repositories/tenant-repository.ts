@@ -1,4 +1,4 @@
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 
 import type { DbOrTx } from "../../../infrastructure/db/index.js";
 import { tenantUsers, tenants, type TenantRow } from "../schema.js";
@@ -78,5 +78,19 @@ export const tenantRepository = {
       )
       .limit(1);
     return row?.role ?? null;
+  },
+
+  /** Owner plus `owner`/`admin` users of the tenant, without duplicates. */
+  async listAdminIds(db: DbOrTx, tenantId: string): Promise<number[]> {
+    const tenant = await tenantRepository.findById(db, tenantId);
+    const rows = await db
+      .select({ id: tenantUsers.telegramUserId })
+      .from(tenantUsers)
+      .where(
+        and(eq(tenantUsers.tenantId, tenantId), inArray(tenantUsers.role, ["owner", "admin"])),
+      );
+    const ids = new Set<number>(rows.map((row) => row.id));
+    if (tenant?.ownerTelegramUserId) ids.add(tenant.ownerTelegramUserId);
+    return [...ids];
   },
 };

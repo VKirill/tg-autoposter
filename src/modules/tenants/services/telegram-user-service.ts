@@ -34,7 +34,9 @@ export function createTelegramUserService(deps: {
 
     async getLocale(userId, languageCode) {
       const row = await telegramUserRepository.findById(db, userId);
-      return isLocale(row?.language) ? row.language : i18n.negotiate(languageCode);
+      if (isLocale(row?.language)) return row.language;
+      // Without a live language code (jobs, notifications) use the stored one.
+      return i18n.negotiate(languageCode ?? row?.languageCode ?? undefined);
     },
   };
 }

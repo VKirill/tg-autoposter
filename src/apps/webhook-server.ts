@@ -20,12 +20,16 @@ import {
 import {
   createBotCredentialsProvider,
   createTenantsModule,
+  renderMainMenu,
   createWebhookSecretVerifier,
   type TenantsModule,
   type UpdatesTarget,
 } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
+import { createChannelsModule } from "../modules/channels/index.js";
+import { createBotApiProvider } from "./bot-api-provider.js";
 import { createBotPipeline } from "./bot-pipeline.js";
+import { createTenantDirectory } from "./tenant-directory.js";
 import { Lifecycle } from "./lifecycle.js";
 
 export interface WebhookServerApp {
@@ -139,7 +143,27 @@ export async function startWebhookServer(
         : {}),
     });
 
-    const pipeline = createBotPipeline({ i18n, logger, redis, tenants, moduleComposers: [] });
+    const channels = createChannelsModule({
+      db: database.db,
+      redis,
+      logger,
+      i18n,
+      config: { defaultTimezone: config.defaultTimezone },
+      getBotApi: createBotApiProvider(registry),
+      tenantDirectory: createTenantDirectory(tenants),
+      openMainMenu: (ctx) => renderMainMenu(ctx, menuRegistry),
+    });
+    tenants.registerMemberResolver(channels.api.memberResolver);
+    menuRegistry.add(channels.menuSections);
+
+    // Module composers in index.md order: channels first, posts last.
+    const pipeline = createBotPipeline({
+      i18n,
+      logger,
+      redis,
+      tenants,
+      moduleComposers: [channels.composer],
+    });
     registry.setInstaller(pipeline.install);
 
     // Without BOT_TOKEN this only logs WARN `primary bot disabled` and touches nothing.

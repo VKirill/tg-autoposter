@@ -24,7 +24,10 @@ import {
   createMenuRegistry,
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
+import { createChannelsModule } from "../modules/channels/index.js";
 import { createBotCredentialsProvider, createTenantsModule } from "../modules/tenants/index.js";
+import { createBotApiProvider } from "./bot-api-provider.js";
+import { createTenantDirectory } from "./tenant-directory.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { Lifecycle } from "./lifecycle.js";
 import { loadI18n, updatesTargetOf } from "./webhook-server.js";
@@ -102,8 +105,23 @@ export async function startWorker(
       logger,
     });
 
-    const jobs: readonly JobRegistration[] = [...tenants.jobs];
-    const schedulers: readonly SchedulerRegistration[] = [...tenants.schedulers];
+    const channels = createChannelsModule({
+      db: database.db,
+      redis: queueRedis,
+      logger,
+      i18n,
+      config: { defaultTimezone: config.defaultTimezone },
+      getBotApi: createBotApiProvider(registry),
+      tenantDirectory: createTenantDirectory(tenants),
+      // The worker handles no updates, so there is no menu to open.
+      openMainMenu: () => Promise.resolve(),
+    });
+
+    const jobs: readonly JobRegistration[] = [...tenants.jobs, ...channels.jobs];
+    const schedulers: readonly SchedulerRegistration[] = [
+      ...tenants.schedulers,
+      ...channels.schedulers,
+    ];
     const queueNames = [
       ...new Set<QueueName>([...jobs.map((job) => job.queue), ...schedulers.map((s) => s.queue)]),
     ];

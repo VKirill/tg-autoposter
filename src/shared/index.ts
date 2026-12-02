@@ -1,3 +1,4 @@
+export { TimeoutError, withTimeout } from "./async.js";
 export { DomainError, type DomainErrorParams } from "./domain-error.js";
 export {
   err,

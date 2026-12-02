@@ -73,6 +73,7 @@ export default tseslint.config(
       ".ai-factory/**",
       ".claude/**",
       ".bb/**",
+      "tmp/**",
       // Deliberately violating fixture, linted only by test/architecture-boundaries.test.ts.
       "test/fixtures/**",
     ],

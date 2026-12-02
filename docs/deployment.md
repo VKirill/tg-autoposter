@@ -26,7 +26,7 @@ docker compose -f docker/compose.yml --env-file .env up -d
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `postgres`         | `postgres:17`, named volume, `pg_isready` healthcheck, no host port                                                             |
 | `redis`            | `redis:7-alpine` with AOF and `noeviction` (BullMQ requirement), named volume, no host port                                     |
-| `migrate`          | Runs once after Postgres is healthy; app services wait for it to succeed                                                        |
+| `migrate`          | Builds the shared app image; runs once after Postgres is healthy; app services wait for it to succeed                           |
 | `webhook-server`   | `127.0.0.1:${HTTP_HOST_PORT:-3460}` → 3000, healthcheck on `/readyz`                                                            |
 | `worker`           | Starts after `migrate` and a healthy Redis                                                                                      |
 | `telegram-bot-api` | Local Bot API Server, only with `--profile local-bot-api`; needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org |

@@ -4,9 +4,11 @@ import type { AppConfig } from "../infrastructure/config/index.js";
 import { createSecretBox, parseEncryptionKey } from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
+import type { Clock } from "../shared/index.js";
 import {
   QUEUE_NAMES,
   closeRedis,
+  createBotRateLimiter,
   createDispatchingProcessor,
   createQueue,
   createRedisConnection,
@@ -25,6 +27,7 @@ import {
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createPostsModule } from "../modules/posts/index.js";
 import { createBotCredentialsProvider, createTenantsModule } from "../modules/tenants/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createTenantDirectory } from "./tenant-directory.js";
@@ -39,10 +42,15 @@ export interface WorkerApp {
 
 export interface StartOptions {
   readonly exit?: (code: number) => void;
+  /** Fixed time for tests; defaults to the system clock. */
+  readonly clock?: Clock;
 }
 
 /** Queues that run one job at a time. */
 const SERIAL_QUEUES = new Set<QueueName>([QUEUE_NAMES.maintenance]);
+
+/** Worker concurrency per queue (default 5). */
+const CONCURRENCY: Partial<Record<QueueName, number>> = { [QUEUE_NAMES.publish]: 10 };
 
 /**
  * Composition root of the worker process: module job processors, their
@@ -79,6 +87,7 @@ export async function startWorker(
       apiRoot: config.telegramApiRoot,
       maxRetryAttempts: 3,
       maxDelaySeconds: 30,
+      rethrowHttpErrors: true,
     });
     const registry = createBotRegistry({
       provider: createBotCredentialsProvider({ db: database.db, secretBox, logger }),
@@ -103,34 +112,65 @@ export async function startWorker(
       pendingInput: createPendingInputStore(queueRedis),
       menuRegistry: createMenuRegistry(),
       logger,
+      ...(options.clock ? { clock: options.clock } : {}),
     });
 
+    const getBotApi = createBotApiProvider(registry);
+    const tenantDirectory = createTenantDirectory(tenants);
     const channels = createChannelsModule({
       db: database.db,
       redis: queueRedis,
       logger,
       i18n,
       config: { defaultTimezone: config.defaultTimezone },
-      getBotApi: createBotApiProvider(registry),
-      tenantDirectory: createTenantDirectory(tenants),
+      getBotApi,
+      tenantDirectory,
       // The worker handles no updates, so there is no menu to open.
       openMainMenu: () => Promise.resolve(),
+      ...(options.clock ? { clock: options.clock } : {}),
     });
 
-    const jobs: readonly JobRegistration[] = [...tenants.jobs, ...channels.jobs];
-    const schedulers: readonly SchedulerRegistration[] = [
-      ...tenants.schedulers,
-      ...channels.schedulers,
-    ];
-    const queueNames = [
-      ...new Set<QueueName>([...jobs.map((job) => job.queue), ...schedulers.map((s) => s.queue)]),
-    ];
-
+    // Producer queues are created first: modules enqueue follow-up jobs from job handlers.
     const queues = new Map<QueueName, Queue>();
-    for (const name of queueNames) {
+    const producer = (name: QueueName): Queue => {
+      const existing = queues.get(name);
+      if (existing) return existing;
       const queue = createQueue(name, queueRedis);
       queues.set(name, queue);
       lifecycle.register(`queue:${name}`, () => queue.close());
+      return queue;
+    };
+    const posts = createPostsModule({
+      db: database.db,
+      redis: queueRedis,
+      logger,
+      i18n,
+      queues: {
+        publish: producer(QUEUE_NAMES.publish),
+        postLifecycle: producer(QUEUE_NAMES.postLifecycle),
+      },
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      rateLimiter: createBotRateLimiter({
+        redis: queueRedis,
+        botRatePerSecond: config.botSendRatePerSecond,
+        logger,
+      }),
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+
+    const jobs: readonly JobRegistration[] = [...tenants.jobs, ...channels.jobs, ...posts.jobs];
+    const schedulers: readonly SchedulerRegistration[] = [
+      ...tenants.schedulers,
+      ...channels.schedulers,
+      ...posts.schedulers,
+    ];
+    for (const name of new Set<QueueName>([
+      ...jobs.map((job) => job.queue),
+      ...schedulers.map((s) => s.queue),
+    ])) {
+      producer(name);
     }
     for (const scheduler of schedulers) {
       const queue = queues.get(scheduler.queue);
@@ -152,7 +192,7 @@ export async function startWorker(
         processor: createDispatchingProcessor(name, jobs, logger),
         connection,
         logger,
-        concurrency: SERIAL_QUEUES.has(name) ? 1 : 5,
+        concurrency: SERIAL_QUEUES.has(name) ? 1 : (CONCURRENCY[name] ?? 5),
       });
       lifecycle.register(`worker:${name}`, () => worker.close());
       workers.push(worker);

@@ -4,3 +4,4 @@
  */
 export * from "../../modules/tenants/schema.js";
 export * from "../../modules/channels/schema.js";
+export * from "../../modules/posts/schema.js";

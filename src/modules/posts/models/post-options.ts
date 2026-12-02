@@ -1,0 +1,43 @@
+/** Per-post publishing options. Phase 4 uses `silent`, `protect`, `topicThreadId`. */
+export interface PostOptions {
+  pin?: boolean;
+  unpinAfterMinutes?: number | null;
+  deleteAfterMinutes?: number | null;
+  silent?: boolean;
+  protect?: boolean;
+  topicThreadId?: number | null;
+  /** Absent means `"none"`. */
+  longFormat?: "none" | "link_preview" | "rich";
+}
+
+const LONG_FORMATS = new Set(["none", "link_preview", "rich"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function minutesOrNull(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/** Keeps known keys with the right types and drops everything else. */
+export function normalizeOptions(raw: unknown): PostOptions {
+  if (!isRecord(raw)) return {};
+  const options: PostOptions = {};
+  if (typeof raw.pin === "boolean") options.pin = raw.pin;
+  if (typeof raw.silent === "boolean") options.silent = raw.silent;
+  if (typeof raw.protect === "boolean") options.protect = raw.protect;
+  const unpin = minutesOrNull(raw.unpinAfterMinutes);
+  if (unpin !== undefined) options.unpinAfterMinutes = unpin;
+  const del = minutesOrNull(raw.deleteAfterMinutes);
+  if (del !== undefined) options.deleteAfterMinutes = del;
+  if (raw.topicThreadId === null) options.topicThreadId = null;
+  else if (typeof raw.topicThreadId === "number" && Number.isInteger(raw.topicThreadId)) {
+    options.topicThreadId = raw.topicThreadId;
+  }
+  if (typeof raw.longFormat === "string" && LONG_FORMATS.has(raw.longFormat)) {
+    options.longFormat = raw.longFormat as PostOptions["longFormat"];
+  }
+  return options;
+}

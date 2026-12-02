@@ -9,6 +9,11 @@ export interface ApiFactoryOptions {
   readonly apiRoot: string;
   readonly maxRetryAttempts: number;
   readonly maxDelaySeconds: number;
+  /**
+   * Do not repeat calls that failed on the network: the request may have been
+   * delivered. Workers set this so the publish job can mark the post `unknown`.
+   */
+  readonly rethrowHttpErrors?: boolean;
 }
 
 export interface ApiFactory {
@@ -25,6 +30,7 @@ export function createApiFactory(options: ApiFactoryOptions): ApiFactory {
       autoRetry({
         maxRetryAttempts: options.maxRetryAttempts,
         maxDelaySeconds: options.maxDelaySeconds,
+        rethrowHttpErrors: options.rethrowHttpErrors ?? false,
       }),
     );
     // Installed last, so it wraps auto-retry and logs once per call. Payloads are never logged.

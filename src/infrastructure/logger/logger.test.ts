@@ -110,6 +110,26 @@ describe("createLogger", () => {
     logger.error({ err: new Error("boom") }, "failed");
     expect(lines[0]?.err).toMatchObject({ type: "Error", message: "boom" });
   });
+
+  it("drops Bot API request payloads from errors, also in causes", () => {
+    const { logger, lines } = captureLogger();
+    const post = "Secret post body";
+    class GrammyError extends Error {
+      readonly method = "sendMessage";
+      readonly error_code = 500;
+      readonly payload = { chat_id: -100, text: post, caption: post };
+    }
+    const outer = new Error("wrapped", { cause: new GrammyError("Call failed") });
+    logger.warn({ err: new GrammyError("Call failed") }, "job failed");
+    logger.warn({ err: outer }, "job failed");
+
+    expect(JSON.stringify(lines)).not.toContain(post);
+    expect(lines[0]?.err).toMatchObject({
+      method: "sendMessage",
+      error_code: 500,
+      payload: REDACTED,
+    });
+  });
 });
 
 describe("childLogger", () => {

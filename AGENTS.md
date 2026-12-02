@@ -29,7 +29,7 @@ tg-autoposter/
 │   │   ├── bot-pipeline.ts     # Per-bot middleware order and error boundary
 │   │   ├── tenant-directory.ts # Adapter: tenants public API → what other modules need
 │   │   ├── bot-api-provider.ts # Bot API by bot id for modules (no tokens)
-│   │   ├── worker.ts           # BullMQ workers: system, maintenance (hourly webhook-health)
+│   │   ├── worker.ts           # BullMQ workers: system, maintenance, publish, post-lifecycle
 │   │   ├── migrate.ts          # One-shot migration runner
 │   │   ├── bootstrap.ts        # Config + process logger, main-module check
 │   │   └── lifecycle.ts        # Graceful shutdown: reverse-order close hooks with timeout
@@ -45,10 +45,11 @@ tg-autoposter/
 │   ├── shared/                 # Result, DomainError, TenantContext, clock, time zones, withTimeout
 │   └── modules/
 │       ├── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
-│       └── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check
+│       ├── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check
+│       └── posts/              # Notes, drafts, albums, scheduling, slots, idempotent publish job, content plan
 ├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
-│   └── support/                # Fake Bot API server, update builders, bot harness, channel fixtures
+│   └── support/                # Fake Bot API server, update builders, bot harness, channel and posting fixtures
 ├── drizzle/                    # SQL migrations and drizzle-kit metadata
 ├── docker/
 │   ├── Dockerfile              # One image for all roles

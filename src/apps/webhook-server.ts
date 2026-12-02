@@ -6,7 +6,15 @@ import { createDatabase } from "../infrastructure/db/index.js";
 import { createHttpServer, startHttpServer } from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
-import { closeRedis, createRedisConnection, pingRedis } from "../infrastructure/queue/index.js";
+import type { Clock } from "../shared/index.js";
+import {
+  QUEUE_NAMES,
+  closeRedis,
+  createBotRateLimiter,
+  createQueue,
+  createRedisConnection,
+  pingRedis,
+} from "../infrastructure/queue/index.js";
 import {
   createApiFactory,
   createBotRegistry,
@@ -27,6 +35,7 @@ import {
 } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createPostsModule } from "../modules/posts/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createBotPipeline } from "./bot-pipeline.js";
 import { createTenantDirectory } from "./tenant-directory.js";
@@ -42,6 +51,8 @@ export interface WebhookServerApp {
 
 export interface StartOptions {
   readonly exit?: (code: number) => void;
+  /** Fixed time for tests; defaults to the system clock. */
+  readonly clock?: Clock;
 }
 
 /** Where Telegram sends updates, resolved from the config. */
@@ -141,20 +152,47 @@ export async function startWebhookServer(
             },
           }
         : {}),
+      ...(options.clock ? { clock: options.clock } : {}),
     });
 
+    const getBotApi = createBotApiProvider(registry);
+    const tenantDirectory = createTenantDirectory(tenants);
     const channels = createChannelsModule({
       db: database.db,
       redis,
       logger,
       i18n,
       config: { defaultTimezone: config.defaultTimezone },
-      getBotApi: createBotApiProvider(registry),
-      tenantDirectory: createTenantDirectory(tenants),
+      getBotApi,
+      tenantDirectory,
       openMainMenu: (ctx) => renderMainMenu(ctx, menuRegistry),
+      ...(options.clock ? { clock: options.clock } : {}),
     });
     tenants.registerMemberResolver(channels.api.memberResolver);
     menuRegistry.add(channels.menuSections);
+
+    // Producer queues close before Redis (hooks run in reverse order).
+    const publishQueue = createQueue(QUEUE_NAMES.publish, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.publish}`, () => publishQueue.close());
+    const postLifecycleQueue = createQueue(QUEUE_NAMES.postLifecycle, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.postLifecycle}`, () => postLifecycleQueue.close());
+    const posts = createPostsModule({
+      db: database.db,
+      redis,
+      logger,
+      i18n,
+      queues: { publish: publishQueue, postLifecycle: postLifecycleQueue },
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      rateLimiter: createBotRateLimiter({
+        redis,
+        botRatePerSecond: config.botSendRatePerSecond,
+        logger,
+      }),
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    menuRegistry.add(posts.menuSections);
 
     // Module composers in index.md order: channels first, posts last.
     const pipeline = createBotPipeline({
@@ -162,7 +200,7 @@ export async function startWebhookServer(
       logger,
       redis,
       tenants,
-      moduleComposers: [channels.composer],
+      moduleComposers: [channels.composer, posts.composer],
     });
     registry.setInstaller(pipeline.install);
 

@@ -66,6 +66,8 @@ export interface FakeBotApi {
   setMemberCount(chatId: number, count: number): void;
   addFile(fileId: string, file: { filePath: string; content: Buffer }): void;
   injectError(error: InjectedError): void;
+  /** The next `times` matching calls are recorded, then the connection is closed without an answer. */
+  injectConnectionDrop(drop: { method: string; botId?: number; times?: number }): void;
   setWebhookInfo(
     botId: number,
     info: { lastErrorMessage?: string; lastErrorDate?: number; pendingUpdateCount?: number },
@@ -172,6 +174,7 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
   const messageCounters = new Map<number, number>();
   const sentMessages = new Map<number, Set<number>>();
   const errors: { error: InjectedError; remaining: number }[] = [];
+  const drops: { method: string; botId?: number; remaining: number }[] = [];
   let recorded: FakeCall[] = [];
   let nextBotId = 7_000_000_001;
   let fileCounter = 0;
@@ -452,6 +455,19 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       const params = (request.body ?? {}) as Params;
       recorded.push({ botId, method, params, at: Date.now() });
 
+      const drop = drops.find(
+        (entry) =>
+          entry.remaining > 0 &&
+          entry.method === method &&
+          (entry.botId === undefined || entry.botId === botId),
+      );
+      if (drop) {
+        drop.remaining -= 1;
+        res.hijack();
+        res.raw.destroy();
+        return res;
+      }
+
       const injected = errors.find(
         (entry) =>
           entry.remaining > 0 &&
@@ -534,6 +550,13 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     },
     injectError(error) {
       errors.push({ error, remaining: error.times ?? 1 });
+    },
+    injectConnectionDrop(drop) {
+      drops.push({
+        method: drop.method,
+        ...(drop.botId !== undefined ? { botId: drop.botId } : {}),
+        remaining: drop.times ?? 1,
+      });
     },
     setWebhookInfo(botId, next) {
       const entry = state(botId);

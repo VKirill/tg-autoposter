@@ -1,0 +1,182 @@
+import { and, asc, count, eq, gte, inArray, lt, sql } from "drizzle-orm";
+
+import type { DbOrTx, Transaction } from "../../../infrastructure/db/index.js";
+import type { PostOptions } from "../models/post-options.js";
+import type { PostKind, PostStatus } from "../models/post-status.js";
+import { notes, posts, type PostRow } from "../schema.js";
+
+export interface InsertPostInput {
+  readonly tenantId: string;
+  readonly number: number;
+  readonly noteId: string | null;
+  readonly channelId: string | null;
+  readonly kind?: PostKind;
+  readonly status?: PostStatus;
+  readonly publishAt?: Date | null;
+  readonly options?: PostOptions;
+  readonly editorTelegramUserId: number;
+  readonly parentPostId?: string | null;
+}
+
+export interface PostPatch {
+  noteId: string | null;
+  channelId: string | null;
+  status: PostStatus;
+  publishAt: Date | null;
+  publishedAt: Date | null;
+  messageIds: number[];
+  options: PostOptions;
+  lastErrorCode: string | null;
+  lastErrorAt: Date | null;
+  editorTelegramUserId: number;
+}
+
+const ACTIVE: PostStatus[] = ["scheduled", "publishing"];
+
+/** Post queries. Tenant queries filter by `tenantId`; `findPostByIdForUpdate` is for jobs. */
+export const postRepository = {
+  async insertPost(db: DbOrTx, input: InsertPostInput): Promise<PostRow> {
+    const [row] = await db.insert(posts).values(input).returning();
+    if (!row) throw new Error("post insert returned no row");
+    return row;
+  },
+
+  async findPostById(db: DbOrTx, tenantId: string, id: string): Promise<PostRow | null> {
+    const [row] = await db
+      .select()
+      .from(posts)
+      .where(and(eq(posts.tenantId, tenantId), eq(posts.id, id)));
+    return row ?? null;
+  },
+
+  /** Locks the row inside a job transaction; no tenant filter (the job knows only the id). */
+  async findPostByIdForUpdate(tx: Transaction, id: string): Promise<PostRow | null> {
+    const [row] = await tx.select().from(posts).where(eq(posts.id, id)).for("update");
+    return row ?? null;
+  },
+
+  async findPostByNumber(db: DbOrTx, tenantId: string, number: number): Promise<PostRow | null> {
+    const [row] = await db
+      .select()
+      .from(posts)
+      .where(and(eq(posts.tenantId, tenantId), eq(posts.number, number)));
+    return row ?? null;
+  },
+
+  async updatePost(
+    db: DbOrTx,
+    tenantId: string,
+    id: string,
+    patch: Partial<PostPatch>,
+  ): Promise<PostRow | null> {
+    const [row] = await db
+      .update(posts)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(posts.tenantId, tenantId), eq(posts.id, id)))
+      .returning();
+    return row ?? null;
+  },
+
+  async listScheduledForChannel(
+    db: DbOrTx,
+    tenantId: string,
+    channelId: string,
+    from: Date,
+    to: Date,
+    page: { offset: number; limit: number },
+  ): Promise<PostRow[]> {
+    return db
+      .select()
+      .from(posts)
+      .where(
+        and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.channelId, channelId),
+          inArray(posts.status, ACTIVE),
+          gte(posts.publishAt, from),
+          lt(posts.publishAt, to),
+        ),
+      )
+      .orderBy(asc(posts.publishAt), asc(posts.number))
+      .offset(page.offset)
+      .limit(page.limit);
+  },
+
+  async countScheduledForChannel(
+    db: DbOrTx,
+    tenantId: string,
+    channelId: string,
+    from: Date,
+    to: Date,
+  ): Promise<number> {
+    const [row] = await db
+      .select({ value: count() })
+      .from(posts)
+      .where(
+        and(
+          eq(posts.tenantId, tenantId),
+          eq(posts.channelId, channelId),
+          inArray(posts.status, ACTIVE),
+          gte(posts.publishAt, from),
+          lt(posts.publishAt, to),
+        ),
+      );
+    return row?.value ?? 0;
+  },
+
+  /** Publish times already taken in a channel (scheduled or publishing). */
+  async listTakenTimes(db: DbOrTx, channelId: string, from: Date, to: Date): Promise<Date[]> {
+    const rows = await db
+      .select({ publishAt: posts.publishAt })
+      .from(posts)
+      .where(
+        and(
+          eq(posts.channelId, channelId),
+          inArray(posts.status, ACTIVE),
+          gte(posts.publishAt, from),
+          lt(posts.publishAt, to),
+        ),
+      );
+    return rows.flatMap((row) => (row.publishAt ? [row.publishAt] : []));
+  },
+
+  /** Posts whose `coalesce(published_at, publish_at)` is in `[from, to)`, with the note title. */
+  async listPostsInRange(
+    db: DbOrTx,
+    tenantId: string,
+    query: {
+      channelIds?: readonly string[];
+      from: Date;
+      to: Date;
+      statuses: readonly PostStatus[];
+    },
+  ): Promise<(PostRow & { noteTitle: string | null })[]> {
+    if (query.statuses.length === 0) return [];
+    const at = sql<Date>`coalesce(${posts.publishedAt}, ${posts.publishAt})`;
+    const filters = [
+      eq(posts.tenantId, tenantId),
+      inArray(posts.status, [...query.statuses]),
+      sql`${at} >= ${query.from}`,
+      sql`${at} < ${query.to}`,
+    ];
+    if (query.channelIds) {
+      if (query.channelIds.length === 0) return [];
+      filters.push(inArray(posts.channelId, [...query.channelIds]));
+    }
+    const rows = await db
+      .select({ post: posts, noteTitle: notes.title })
+      .from(posts)
+      .leftJoin(notes, eq(notes.id, posts.noteId))
+      .where(and(...filters))
+      .orderBy(asc(at), asc(posts.number));
+    return rows.map((row) => ({ ...row.post, noteTitle: row.noteTitle }));
+  },
+
+  async deletePost(db: DbOrTx, tenantId: string, id: string): Promise<boolean> {
+    const rows = await db
+      .delete(posts)
+      .where(and(eq(posts.tenantId, tenantId), eq(posts.id, id)))
+      .returning({ id: posts.id });
+    return rows.length > 0;
+  },
+};

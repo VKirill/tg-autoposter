@@ -46,7 +46,7 @@ Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `
 | Entry point                  | Role                                                                   |
 | ---------------------------- | ---------------------------------------------------------------------- |
 | `src/apps/webhook-server.ts` | Health, webhooks or polling for all active bots, primary bot bootstrap |
-| `src/apps/worker.ts`         | BullMQ workers: `system`, `maintenance` (`webhook-health` hourly)      |
+| `src/apps/worker.ts`         | BullMQ workers: `system`, `maintenance`, `publish`, `post-lifecycle`   |
 | `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                          |
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
@@ -57,8 +57,20 @@ On `SIGTERM` or `SIGINT` each process closes its resources in reverse start orde
 | ---------- | ------------------------------------------------------------------------------------------------------ |
 | `tenants`  | Tenants, Telegram users, bots and their tokens, onboarding, access check, main menu, `/lang`, `/bot`   |
 | `channels` | Channels, groups and forums of a bot, the bot's rights there, team roles and permissions, invite links |
+| `posts`    | Notes, draft posts from private messages, scheduling, slot grids, publishing                           |
 
-Module composers run in this order after the tenants composer: `channels`, then later modules.
+Module composers run in this order after the tenants composer: `channels`, later modules, and `posts` last. The `posts` composer ends with the capture handler: any private message from someone allowed to create posts becomes a draft.
+
+## Post Jobs and Statuses
+
+| Queue / job                      | Job id                                        | Purpose                                                               |
+| -------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| `publish` / `publish`            | `publish-<postId>`                            | Sends a scheduled post; concurrency 10                                |
+| `post-lifecycle` / `album-flush` | `album-flush-<botId>-<chatId>-<mediaGroupId>` | Turns the buffered parts of one album into one draft (1.5 s debounce) |
+
+Statuses: `draft` → `scheduled` → `publishing` → `published`; also `failed`, `cancelled`, `unknown`, `deleted`. Rescheduling replaces the delayed `publish-<postId>` job; cancelling removes it.
+
+The publish job writes `message_ids` and `published` in one transaction. A job that finds a post in `publishing` (the worker died mid-send) or hits a network error while sending sets `unknown` and never sends again: the editor gets ✅ "It is published" and 🔁 "Publish again" buttons. For this reason the worker's Telegram client uses auto-retry with `rethrowHttpErrors: true`; 429 and 5xx answers are still retried. The reason of a failure is stored in `posts.last_error_code`.
 
 ## Scheduled Maintenance Jobs
 

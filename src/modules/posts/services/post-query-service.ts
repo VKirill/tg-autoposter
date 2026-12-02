@@ -1,0 +1,227 @@
+import type { Database } from "../../../infrastructure/db/index.js";
+import type { Logger } from "../../../infrastructure/logger/index.js";
+import { DAY_MS, type Clock, type TenantContext } from "../../../shared/index.js";
+import type { ChannelsApi, ChannelView, TenantDirectory } from "../../channels/index.js";
+import type { PostContentJson } from "../models/post-content-json.js";
+import type { NoteKind, PostKind, PostStatus } from "../models/post-status.js";
+import { noteRepository } from "../repositories/note-repository.js";
+import { postEventRepository } from "../repositories/post-event-repository.js";
+import { postRepository } from "../repositories/post-repository.js";
+import type { NoteRow, PostEventRow, PostRow } from "../schema.js";
+
+export const PLAN_DAYS = 14;
+export const PAGE_SIZE = 10;
+
+/** A post as other modules see it (no content). */
+export interface PostSummary {
+  readonly id: string;
+  readonly number: number;
+  readonly channelId: string | null;
+  readonly kind: PostKind;
+  readonly status: PostStatus;
+  readonly publishAt: Date | null;
+  readonly publishedAt: Date | null;
+  readonly messageIds: number[];
+  readonly editorTelegramUserId: number;
+  readonly noteId: string | null;
+  readonly noteTitle: string | null;
+}
+
+export interface PlanItem {
+  readonly post: PostRow;
+  readonly note: NoteRow | null;
+}
+
+export interface PlanPage {
+  readonly channel: ChannelView;
+  readonly items: readonly PlanItem[];
+  readonly total: number;
+  readonly page: number;
+  readonly pages: number;
+}
+
+export interface PostCard {
+  readonly post: PostRow;
+  readonly note: NoteRow | null;
+  readonly channel: ChannelView | null;
+  readonly editor: string;
+  readonly events: readonly PostEventRow[];
+}
+
+export interface NoteListPage {
+  readonly items: readonly { note: NoteRow; usedBy: number }[];
+  readonly total: number;
+  readonly page: number;
+  readonly pages: number;
+}
+
+export interface PostQueryService {
+  listPlan(tenant: TenantContext, channelNo: number, page: number): Promise<PlanPage | null>;
+  getCard(tenant: TenantContext, postNumber: number): Promise<PostCard | null>;
+  listNotes(tenant: TenantContext, kind: NoteKind | "all", page: number): Promise<NoteListPage>;
+  getNoteCard(
+    tenant: TenantContext,
+    noteNumber: number,
+  ): Promise<{ note: NoteRow; usedBy: number } | null>;
+  getPostSummary(tenantId: string, postId: string): Promise<PostSummary | null>;
+  listPostsInRange(
+    tenantId: string,
+    query: { channelIds?: string[]; from: Date; to: Date; statuses: PostStatus[] },
+  ): Promise<PostSummary[]>;
+  getPostContent(tenantId: string, postId: string): Promise<PostContentJson | null>;
+  /** May this user see the post (tenant admins: all; members: their channels and own drafts). */
+  canView(tenant: TenantContext, post: PostRow): Promise<boolean>;
+}
+
+export interface PostQueryDeps {
+  readonly db: Database;
+  readonly channels: ChannelsApi;
+  readonly directory: TenantDirectory;
+  readonly logger: Logger;
+  readonly clock: Clock;
+}
+
+function toSummary(post: PostRow, noteTitle: string | null): PostSummary {
+  return {
+    id: post.id,
+    number: post.number,
+    channelId: post.channelId,
+    kind: post.kind,
+    status: post.status,
+    publishAt: post.publishAt,
+    publishedAt: post.publishedAt,
+    messageIds: post.messageIds,
+    editorTelegramUserId: post.editorTelegramUserId,
+    noteId: post.noteId,
+    noteTitle,
+  };
+}
+
+const pagesOf = (total: number) => Math.max(1, Math.ceil(total / PAGE_SIZE));
+const clampPage = (page: number, pages: number) => Math.min(Math.max(page, 0), pages - 1);
+
+/** Read side of posts: content plan, cards, notes library, summaries for other modules. */
+export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
+  const { db, channels } = deps;
+  const log = deps.logger.child({ component: "post-query" });
+
+  async function displayName(telegramUserId: number): Promise<string> {
+    const user = await deps.directory.describeUser(telegramUserId);
+    if (user?.username) return `@${user.username}`;
+    return user?.firstName ?? String(telegramUserId);
+  }
+
+  const service: PostQueryService = {
+    async canView(tenant, post) {
+      if (tenant.role === "owner" || tenant.role === "admin") return true;
+      if (!post.channelId) return post.editorTelegramUserId === tenant.actorTelegramId;
+      return (await channels.getEffectiveRole(tenant, post.channelId)) !== null;
+    },
+
+    async listPlan(tenant, channelNo, page) {
+      const channel = await channels.getChannelByNumber(tenant, channelNo);
+      if (!channel) return null;
+      if (!(tenant.role === "owner" || tenant.role === "admin")) {
+        if ((await channels.getEffectiveRole(tenant, channel.id)) === null) return null;
+      }
+      const from = deps.clock.now();
+      const to = new Date(from.getTime() + PLAN_DAYS * DAY_MS);
+      const total = await postRepository.countScheduledForChannel(
+        db,
+        tenant.tenantId,
+        channel.id,
+        from,
+        to,
+      );
+      const pages = pagesOf(total);
+      const current = clampPage(page, pages);
+      const rows = await postRepository.listScheduledForChannel(
+        db,
+        tenant.tenantId,
+        channel.id,
+        from,
+        to,
+        { offset: current * PAGE_SIZE, limit: PAGE_SIZE },
+      );
+      const notes = await noteRepository.findNotesByIds(
+        db,
+        tenant.tenantId,
+        rows.flatMap((row) => (row.noteId ? [row.noteId] : [])),
+      );
+      const byId = new Map(notes.map((note) => [note.id, note]));
+      log.debug({ channelId: channel.id, page: current, total }, "plan rendered");
+      return {
+        channel,
+        items: rows.map((post) => ({
+          post,
+          note: post.noteId ? (byId.get(post.noteId) ?? null) : null,
+        })),
+        total,
+        page: current,
+        pages,
+      };
+    },
+
+    async getCard(tenant, postNumber) {
+      const post = await postRepository.findPostByNumber(db, tenant.tenantId, postNumber);
+      if (!post || !(await service.canView(tenant, post))) return null;
+      const [note, channel, editor, events] = await Promise.all([
+        post.noteId ? noteRepository.findNoteById(db, tenant.tenantId, post.noteId) : null,
+        post.channelId ? channels.getChannel(tenant, post.channelId) : null,
+        displayName(post.editorTelegramUserId),
+        postEventRepository.listEvents(db, tenant.tenantId, post.id),
+      ]);
+      return { post, note, channel, editor, events: events.slice(-5) };
+    },
+
+    async listNotes(tenant, kind, page) {
+      const total = await noteRepository.countNotes(db, tenant.tenantId, kind);
+      const pages = pagesOf(total);
+      const current = clampPage(page, pages);
+      const notes = await noteRepository.listNotes(db, tenant.tenantId, {
+        kind,
+        offset: current * PAGE_SIZE,
+        limit: PAGE_SIZE,
+      });
+      const used = await noteRepository.countPostsByNotes(
+        db,
+        tenant.tenantId,
+        notes.map((note) => note.id),
+      );
+      return {
+        items: notes.map((note) => ({ note, usedBy: used.get(note.id) ?? 0 })),
+        total,
+        page: current,
+        pages,
+      };
+    },
+
+    async getNoteCard(tenant, noteNumber) {
+      const note = await noteRepository.findNoteByNumber(db, tenant.tenantId, noteNumber);
+      if (!note) return null;
+      const used = await noteRepository.countPostsByNotes(db, tenant.tenantId, [note.id]);
+      return { note, usedBy: used.get(note.id) ?? 0 };
+    },
+
+    async getPostSummary(tenantId, postId) {
+      const post = await postRepository.findPostById(db, tenantId, postId);
+      if (!post) return null;
+      const note = post.noteId
+        ? await noteRepository.findNoteById(db, tenantId, post.noteId)
+        : null;
+      return toSummary(post, note?.title ?? null);
+    },
+
+    async listPostsInRange(tenantId, query) {
+      const rows = await postRepository.listPostsInRange(db, tenantId, query);
+      return rows.map((row) => toSummary(row, row.noteTitle));
+    },
+
+    async getPostContent(tenantId, postId) {
+      const post = await postRepository.findPostById(db, tenantId, postId);
+      if (!post?.noteId) return null;
+      return (await noteRepository.findNoteById(db, tenantId, post.noteId))?.content ?? null;
+    },
+  };
+  return service;
+}

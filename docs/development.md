@@ -16,17 +16,23 @@
 
 Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty values count as unset. On error the process exits and lists invalid keys with reasons, never values.
 
-| Variable              | Required | Default                                  | Purpose                                                             |
-| --------------------- | -------- | ---------------------------------------- | ------------------------------------------------------------------- |
-| `NODE_ENV`            | no       | `development`                            | `development`, `test` or `production`                               |
-| `LOG_LEVEL`           | no       | `debug` in development, `info` otherwise | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`        |
-| `DATABASE_URL`        | yes      | —                                        | `postgres://` connection URL                                        |
-| `REDIS_URL`           | yes      | —                                        | `redis://` or `rediss://` URL                                       |
-| `HTTP_HOST`           | no       | `0.0.0.0`                                | HTTP bind address                                                   |
-| `HTTP_PORT`           | no       | `3000`                                   | HTTP port                                                           |
-| `PUBLIC_BASE_URL`     | no       | —                                        | Public HTTPS URL for tenant webhooks (used from the next milestone) |
-| `APP_VERSION`         | no       | `dev`                                    | Build version; the git SHA in Docker                                |
-| `SHUTDOWN_TIMEOUT_MS` | no       | `10000`                                  | Upper bound for graceful shutdown                                   |
+| Variable                   | Required | Default                                  | Purpose                                                                                     |
+| -------------------------- | -------- | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                 | no       | `development`                            | `development`, `test` or `production`                                                       |
+| `LOG_LEVEL`                | no       | `debug` in development, `info` otherwise | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                |
+| `DATABASE_URL`             | yes      | —                                        | `postgres://` connection URL                                                                |
+| `REDIS_URL`                | yes      | —                                        | `redis://` or `rediss://` URL                                                               |
+| `HTTP_HOST`                | no       | `0.0.0.0`                                | HTTP bind address                                                                           |
+| `HTTP_PORT`                | no       | `3000`                                   | HTTP port                                                                                   |
+| `PUBLIC_BASE_URL`          | no       | —                                        | Public HTTPS URL for tenant webhooks (used from the next milestone)                         |
+| `APP_VERSION`              | no       | `dev`                                    | Build version; the git SHA in Docker                                                        |
+| `SHUTDOWN_TIMEOUT_MS`      | no       | `10000`                                  | Upper bound for graceful shutdown                                                           |
+| `ENCRYPTION_KEY`           | yes      | —                                        | Key for bot tokens and integration secrets at rest (AES-256-GCM). `openssl rand -base64 32` |
+| `ENCRYPTION_KEY_PREVIOUS`  | no       | —                                        | Previous key, still accepted for decryption during rotation                                 |
+| `DEFAULT_LOCALE`           | no       | `ru`                                     | Bot language for users whose Telegram language is unknown (`ru` or `en`)                    |
+| `DEFAULT_TIMEZONE`         | no       | `Europe/Moscow`                          | IANA time zone for new channels                                                             |
+| `TELEGRAM_API_ROOT`        | no       | `https://api.telegram.org`               | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                    |
+| `BOT_SEND_RATE_PER_SECOND` | no       | `25`                                     | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)           |
 
 Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HTTP_HOST_PORT`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`; see [Deployment](deployment.md).
 
@@ -51,7 +57,7 @@ Logs are JSON lines from pino on stdout: `{ level, time, service, version, msg, 
 | `warn`            | Degraded state: Redis reconnecting, readiness check failed, job will retry          |
 | `error` / `fatal` | Failures with the `err` serializer; `fatal` for process-level crashes               |
 
-These fields are replaced with `[redacted]` at the top level and one level deep: `token`, `botToken`, `authorization`, `initData`, `text`, `caption`, `payment`, `secret`, `password`, plus the `authorization` and `x-telegram-bot-api-secret-token` request headers. Request logs strip query strings and the secret segment of `/webhook/<bot-id>/<secret>` paths. Job logs carry ids, never `job.data`.
+These fields are replaced with `[redacted]` at the top level and one level deep: `token`, `botToken`, `authorization`, `initData`, `text`, `caption`, `payment`, `secret`, `password`, `webhookSecret`, `secretToken`, `encryptedToken`, `apiKey`, `notionToken`, `privateKey`, `session`, `serviceAccount`, plus the `authorization` and `x-telegram-bot-api-secret-token` request headers. Request logs strip query strings and the secret segment of `/webhook/<bot-id>/<secret>` paths. Job logs carry ids, never `job.data`. Telegram call logs carry the method name, duration and error code, never the payload, the token or the request URL.
 
 Use `childLogger(logger, { tenantId, botId, jobId, queue })` so every line in a handler or job has its correlation fields.
 
@@ -67,6 +73,10 @@ Integration tests use `DATABASE_URL` and `REDIS_URL`, defaulting to the dev Comp
 
 Tests are quiet by default (`LOG_LEVEL=silent`). A failing integration test prints the log lines it captured. Run `LOG_LEVEL=debug pnpm test` to stream logs live.
 
+## Localization
+
+Every user-visible string comes from Fluent files `locales/<lang>/<area>.ftl` (`ru` is the default, `en` the second locale). Keys are `<area>-<kebab-name>`, where the area is the file name, for example `common-btn-back` in `common.ftl`. Handlers call `ctx.t(key, params)`; jobs call `i18n.t(locale, key, params)`. A missing key falls back to the default locale and is logged once at WARN. `src/infrastructure/i18n/locales.test.ts` fails when a file or a key exists in one locale only.
+
 ## Architecture Boundaries
 
 The layout and rules come from the project architecture guide: feature modules in `src/modules/<name>/` (`handlers/`, `routes/`, `jobs/`, `services/`, `repositories/`, `models/`, `schema.ts`, `index.ts`), shared plumbing in `src/infrastructure/`, generic helpers in `src/shared/`, composition roots in `src/apps/`.
@@ -80,12 +90,16 @@ The layout and rules come from the project architecture guide: feature modules i
 | public module API only   | imports of another module's `services/`, `repositories/`, `models/`, `handlers/`, `routes/`, `jobs/` or `schema` |
 | no layer skipping        | `handlers/` and `routes/` importing `repositories/`                                                              |
 | pure models              | `models/` importing services, repositories, infrastructure, grammY, Drizzle or BullMQ                            |
+| nested folders           | files nested deeper than 4 folders inside a module layer; the rules above apply at every depth up to 4           |
+| schema barrel            | `src/infrastructure/db/schema.ts` re-exporting anything from modules except `../../modules/<name>/schema.js`     |
 
 `test/architecture-boundaries.test.ts` lints a deliberately violating fixture and a few inline samples to prove the rules fire.
 
 ## Database Migrations
 
 Each module will own its tables in `schema.ts`, re-exported by `src/infrastructure/db/schema.ts`. Change a schema, run `pnpm db:generate`, review the SQL in `drizzle/`, then `pnpm migrate`. The baseline migration `drizzle/0000_baseline.sql` creates no objects; it initializes the migrations journal.
+
+Columns are snake_case through Drizzle `casing: "snake_case"` (set in `drizzle.config.ts` and `createDatabase()`); name TypeScript properties in camelCase and do not pass column names. Repositories take `db: DbOrTx` first, so the same method works inside `db.transaction(async (tx) => …)`.
 
 ## See Also
 

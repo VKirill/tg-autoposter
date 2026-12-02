@@ -10,7 +10,8 @@ TG Autoposter is a public, multi-tenant Telegram autoposting service: each user 
 
 - **Programming language:** TypeScript on Node.js 24, pnpm 11
 - **HTTP:** Fastify (health endpoints now; tenant bot webhooks next)
-- **Bot framework:** grammY (webhooks, many tenant bots in one backend; next milestone)
+- **Bot framework:** grammY 1.48 with auto-retry, conversations, menu (per-bot webhooks or long polling)
+- **Localization:** Fluent (`@fluent/bundle`), ru and en
 - **Database:** PostgreSQL 17 with Drizzle ORM (postgres-js driver, drizzle-kit migrations)
 - **Queue:** BullMQ on Redis 7 (ioredis)
 - **Logging:** pino with redaction; **Config:** zod; **Tests:** Vitest
@@ -33,11 +34,16 @@ tg-autoposter/
 │   │   ├── config/             # zod env parsing (env.ts)
 │   │   ├── logger/             # pino setup, redaction paths, redactUrl
 │   │   ├── db/                 # Drizzle client, schema barrel, migration runner
-│   │   ├── queue/              # Redis connections, queue names, job defaults, worker factory, system jobs
-│   │   └── http/               # Fastify server, error handler, health routes
-│   ├── shared/                 # Result, DomainError, clock, withTimeout
+│   │   ├── queue/              # Redis, queue names, scheduleJob, schedulers, job registry, per-bot rate limiter
+│   │   ├── crypto/             # Secret box (AES-256-GCM) for tokens, webhook secret hashing
+│   │   ├── i18n/               # Fluent wrapper: createI18n, t, negotiate
+│   │   ├── telegram/           # Api factory, bot registry, webhook route, polling, menus, pending input
+│   │   └── http/               # Fastify server, error handler (DomainError → 4xx), health routes
+│   ├── shared/                 # Result, DomainError, TenantContext, clock, time zones, withTimeout
 │   └── modules/                # Feature modules (empty; see README.md inside)
+├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
+│   └── support/                # Fake Bot API server, update builders, bot harness
 ├── drizzle/                    # SQL migrations and drizzle-kit metadata
 ├── docker/
 │   ├── Dockerfile              # One image for all roles
@@ -66,6 +72,9 @@ The full target layout and dependency rules are in `.ai-factory/ARCHITECTURE.md`
 | `src/apps/migrate.ts` | Migration process |
 | `src/infrastructure/config/env.ts` | All environment variables and defaults |
 | `src/infrastructure/logger/logger.ts` | Log format and redaction list |
+| `src/infrastructure/telegram/index.ts` | Bot registry, webhook route, polling, Telegram error summaries |
+| `src/infrastructure/queue/index.ts` | `scheduleJob`, `jobIdFor`, schedulers, rate limiter, job registry |
+| `test/support/fake-bot-api.ts` | Fake Telegram Bot API used by every integration test |
 | `eslint.config.js` | Architecture boundary rules |
 | `docker/compose.yml` | Staging stack |
 | `deploy/deploy.sh` | Deploy and rollback steps |

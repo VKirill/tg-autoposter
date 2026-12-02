@@ -33,6 +33,22 @@ export const REDACT_PATHS = [
   "*.secret",
   "password",
   "*.password",
+  "webhookSecret",
+  "*.webhookSecret",
+  "secretToken",
+  "*.secretToken",
+  "encryptedToken",
+  "*.encryptedToken",
+  "apiKey",
+  "*.apiKey",
+  "notionToken",
+  "*.notionToken",
+  "privateKey",
+  "*.privateKey",
+  "session",
+  "*.session",
+  "serviceAccount",
+  "*.serviceAccount",
 ] as const;
 
 const QUERY_PATTERN = /\?.*$/s;

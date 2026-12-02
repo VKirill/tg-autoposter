@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { startWebhookServer } from "../src/apps/webhook-server.js";
 import { startWorker } from "../src/apps/worker.js";
+import type { ManagedWorker } from "../src/infrastructure/queue/index.js";
 import { captureLogs, testConfig } from "./setup/services.js";
 
 /** Network handles (sockets, servers) currently keeping the event loop alive. */
@@ -34,7 +35,8 @@ describe("graceful shutdown", () => {
 
     expect(web.server.server.listening).toBe(false);
     await expect(fetch(`${web.address}/healthz`)).rejects.toThrow();
-    expect(worker.workers.every((managed) => managed.worker.closing !== undefined)).toBe(true);
+    const managed = worker.workers as readonly ManagedWorker[];
+    expect(managed.every((handle) => handle.worker.closing !== undefined)).toBe(true);
 
     await settle();
     expect(networkHandles()).toBeLessThanOrEqual(baseline);

@@ -47,6 +47,8 @@ jobs:
       DATABASE_URL: postgres://tg_autoposter:tg_autoposter@127.0.0.1:5433/tg_autoposter
       REDIS_URL: redis://127.0.0.1:6380
       LOG_LEVEL: info
+      # Test-only key (32 bytes of 0x01); production keys live in bb env-catalog.
+      ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
     steps:
       - uses: actions/checkout@v7
         with:

@@ -8,6 +8,7 @@ const validEnv = {
   NODE_ENV: "production",
   DATABASE_URL: `postgres://app:${SECRET}@db.internal:5432/tg_autoposter`,
   REDIS_URL: `redis://:${SECRET}@redis.internal:6379/0`,
+  ENCRYPTION_KEY: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 } satisfies NodeJS.ProcessEnv;
 
 function captureError(source: NodeJS.ProcessEnv): ConfigError {
@@ -33,7 +34,7 @@ describe("parseConfig", () => {
       shutdownTimeoutMs: 10_000,
       publicBaseUrl: undefined,
     });
-    expect(config.unsetOptionalKeys).toEqual(["PUBLIC_BASE_URL"]);
+    expect(config.unsetOptionalKeys).toEqual(["PUBLIC_BASE_URL", "ENCRYPTION_KEY_PREVIOUS"]);
   });
 
   it("returns a frozen object", () => {
@@ -55,6 +56,7 @@ describe("parseConfig", () => {
       SHUTDOWN_TIMEOUT_MS: "2500",
       APP_VERSION: "abc123",
       PUBLIC_BASE_URL: "https://tg.example.com",
+      ENCRYPTION_KEY_PREVIOUS: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
     });
     expect(config.httpPort).toBe(8080);
     expect(config.shutdownTimeoutMs).toBe(2500);
@@ -76,6 +78,7 @@ describe("parseConfig", () => {
       expect.arrayContaining([
         { key: "DATABASE_URL", reason: "is required" },
         { key: "REDIS_URL", reason: "is required" },
+        { key: "ENCRYPTION_KEY", reason: "is required" },
       ]),
     );
   });
@@ -88,12 +91,14 @@ describe("parseConfig", () => {
       REDIS_URL: `http://${SECRET}@redis`,
       HTTP_PORT: `${SECRET}`,
       SHUTDOWN_TIMEOUT_MS: "5",
+      ENCRYPTION_KEY: SECRET,
     });
 
     const keys = error.issues.map((issue) => issue.key).sort();
     expect(keys).toEqual(
       [
         "DATABASE_URL",
+        "ENCRYPTION_KEY",
         "HTTP_PORT",
         "LOG_LEVEL",
         "NODE_ENV",
@@ -106,10 +111,79 @@ describe("parseConfig", () => {
   });
 });
 
+describe("ENCRYPTION_KEY", () => {
+  it("rejects a 16-byte key without echoing it", () => {
+    const shortKey = "AQEBAQEBAQEBAQEBAQEBAQ==";
+    const error = captureError({ ...validEnv, ENCRYPTION_KEY: shortKey });
+    expect(error.issues).toEqual([
+      {
+        key: "ENCRYPTION_KEY",
+        reason: "must be base64 of exactly 32 bytes (openssl rand -base64 32)",
+      },
+    ]);
+    expect(error.message).not.toContain(shortKey);
+  });
+
+  it("maps both keys into the config", () => {
+    const config = parseConfig(validEnv);
+    expect(config.encryptionKey).toBe(validEnv.ENCRYPTION_KEY);
+    expect(config.encryptionKeyPrevious).toBeUndefined();
+  });
+});
+
+describe("locale and time zone", () => {
+  it("defaults to ru and Europe/Moscow", () => {
+    const config = parseConfig(validEnv);
+    expect(config.defaultLocale).toBe("ru");
+    expect(config.defaultTimezone).toBe("Europe/Moscow");
+  });
+
+  it("rejects an unknown time zone", () => {
+    const error = captureError({ ...validEnv, DEFAULT_TIMEZONE: "Mars/Base" });
+    expect(error.issues.map((issue) => issue.key)).toEqual(["DEFAULT_TIMEZONE"]);
+  });
+});
+
+describe("BOT_SEND_RATE_PER_SECOND", () => {
+  it("defaults to 25 and accepts 1..30", () => {
+    expect(parseConfig(validEnv).botSendRatePerSecond).toBe(25);
+    expect(parseConfig({ ...validEnv, BOT_SEND_RATE_PER_SECOND: "10" }).botSendRatePerSecond).toBe(
+      10,
+    );
+    expect(captureError({ ...validEnv, BOT_SEND_RATE_PER_SECOND: "31" }).issues[0]?.key).toBe(
+      "BOT_SEND_RATE_PER_SECOND",
+    );
+  });
+});
+
+describe("TELEGRAM_API_ROOT", () => {
+  it("defaults to the public Bot API and accepts a Local Bot API server", () => {
+    expect(parseConfig(validEnv).telegramApiRoot).toBe("https://api.telegram.org");
+    expect(
+      parseConfig({ ...validEnv, TELEGRAM_API_ROOT: "http://telegram-bot-api:8081" })
+        .telegramApiRoot,
+    ).toBe("http://telegram-bot-api:8081");
+  });
+
+  it("rejects other protocols", () => {
+    expect(captureError({ ...validEnv, TELEGRAM_API_ROOT: "ftp://x" }).issues[0]?.key).toBe(
+      "TELEGRAM_API_ROOT",
+    );
+  });
+});
+
 describe("describeConfig", () => {
   it("contains only non-secret keys", () => {
     const summary = describeConfig(parseConfig(validEnv));
-    expect(summary).toEqual({ env: "production", port: 3000, version: "dev", logLevel: "info" });
+    expect(summary).toEqual({
+      env: "production",
+      port: 3000,
+      version: "dev",
+      logLevel: "info",
+      defaultLocale: "ru",
+      defaultTimezone: "Europe/Moscow",
+      telegramApiRoot: "https://api.telegram.org",
+    });
     expect(JSON.stringify(summary)).not.toContain(SECRET);
   });
 });

@@ -21,3 +21,10 @@ export {
   type Clock,
   type ManualClock,
 } from "./time.js";
+export {
+  TENANT_ROLES,
+  tenantLogContext,
+  type TenantContext,
+  type TenantRole,
+} from "./tenant-context.js";
+export { isValidTimeZone } from "./time-zone.js";

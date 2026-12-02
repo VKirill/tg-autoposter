@@ -15,10 +15,17 @@ export interface CreateWorkerOptions<DataType, ResultType> {
   readonly workerOptions?: Omit<WorkerOptions, "connection" | "concurrency" | "autorun">;
 }
 
-export interface ManagedWorker<DataType = unknown, ResultType = unknown> {
-  readonly worker: Worker<DataType, ResultType>;
+/** What composition roots need from a running worker. */
+export interface WorkerHandle {
+  readonly queue: QueueName;
+  readonly name: string;
+  waitUntilReady(): Promise<void>;
   /** Waits for active jobs to finish (graceful) and closes the worker. */
   close(): Promise<void>;
+}
+
+export interface ManagedWorker<DataType = unknown, ResultType = unknown> extends WorkerHandle {
+  readonly worker: Worker<DataType, ResultType>;
 }
 
 /** Job fields safe to log; job.data is never logged. */
@@ -75,6 +82,11 @@ export function createWorker<DataType, ResultType>(
 
   return {
     worker,
+    queue: options.queue,
+    name: worker.name,
+    async waitUntilReady() {
+      await worker.waitUntilReady();
+    },
     async close() {
       logger.info("worker closing");
       await worker.close();

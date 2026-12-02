@@ -1,0 +1,12 @@
+common-error-generic = Что-то пошло не так. Попробуйте ещё раз чуть позже.
+common-error-forbidden = У вас нет прав на это действие.
+common-error-not-found = Не нашёл, возможно, это уже удалено.
+common-error-expired = Эта кнопка устарела. Откройте меню заново.
+common-btn-back = ⬅️ Назад
+common-btn-cancel = ✖️ Отмена
+common-btn-confirm = ✅ Подтвердить
+common-btn-close = Закрыть
+common-btn-yes = Да
+common-btn-no = Нет
+common-cancelled = Отменено.
+common-done = Готово.

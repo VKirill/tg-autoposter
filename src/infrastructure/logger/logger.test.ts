@@ -79,6 +79,32 @@ describe("createLogger", () => {
     });
   });
 
+  it("redacts integration secrets at the top level and one level deep", () => {
+    const { logger, lines } = captureLogger();
+    const keys = [
+      "webhookSecret",
+      "secretToken",
+      "encryptedToken",
+      "apiKey",
+      "notionToken",
+      "privateKey",
+      "session",
+      "serviceAccount",
+    ];
+    logger.info(
+      {
+        ...Object.fromEntries(keys.map((key) => [key, SECRET])),
+        nested: Object.fromEntries(keys.map((key) => [key, SECRET])),
+      },
+      "secrets",
+    );
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+    for (const key of keys) {
+      expect(lines[0]?.[key], key).toBe(REDACTED);
+      expect((lines[0]?.nested as Record<string, unknown>)[key], key).toBe(REDACTED);
+    }
+  });
+
   it("serializes errors under err", () => {
     const { logger, lines } = captureLogger();
     logger.error({ err: new Error("boom") }, "failed");
@@ -103,5 +129,7 @@ describe("redactUrl", () => {
     expect(redactUrl("/readyz?verbose=1")).toBe("/readyz");
     expect(redactUrl(`/webhook/42/${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
     expect(redactUrl(`/webhook/42/${SECRET}?token=${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
+    const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(redactUrl(`/webhook/${uuid}/${SECRET}?x=1`)).toBe(`/webhook/${uuid}/${REDACTED}`);
   });
 });

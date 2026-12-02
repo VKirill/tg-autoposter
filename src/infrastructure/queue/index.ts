@@ -6,7 +6,39 @@ export {
   type RedisConnectionOptions,
   type RedisRole,
 } from "./connection.js";
-export { createWorker, type CreateWorkerOptions, type ManagedWorker } from "./create-worker.js";
+export {
+  createWorker,
+  type CreateWorkerOptions,
+  type ManagedWorker,
+  type WorkerHandle,
+} from "./create-worker.js";
+export { createQueue } from "./create-queue.js";
+export { InvalidJobIdError, JOB_KIND_PATTERN, assertValidJobId, jobIdFor } from "./job-ids.js";
+export {
+  removeJob,
+  scheduleJob,
+  type ScheduleJobOptions,
+  type ScheduleJobStatus,
+} from "./schedule-job.js";
+export {
+  removeScheduler,
+  upsertScheduler,
+  type SchedulerRepeat,
+  type SchedulerTemplate,
+} from "./schedulers.js";
+export {
+  createBotRateLimiter,
+  type BotRateLimiter,
+  type BotRateLimiterOptions,
+  type RateLimitChatType,
+  type RateLimitDecision,
+} from "./bot-rate-limiter.js";
+export { deferJob } from "./defer-job.js";
+export {
+  createDispatchingProcessor,
+  type JobRegistration,
+  type SchedulerRegistration,
+} from "./job-registry.js";
 export { DEFAULT_JOB_OPTIONS, STALLED_INTERVAL_MS } from "./job-defaults.js";
 export { QUEUE_NAMES, type QueueName } from "./queue-names.js";
 export {

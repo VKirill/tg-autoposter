@@ -11,6 +11,9 @@ import { createLogger, type Logger } from "../../src/infrastructure/logger/index
  */
 export const TEST_DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://tg_autoposter:tg_autoposter@127.0.0.1:5433/tg_autoposter";
+/** Test-only key; never used outside tests and CI. */
+export const TEST_ENCRYPTION_KEY =
+  process.env.ENCRYPTION_KEY ?? "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 export const TEST_REDIS_URL = process.env.REDIS_URL ?? "redis://127.0.0.1:6380";
 
 /** A port nothing listens on, to simulate an unreachable dependency. */
@@ -62,6 +65,7 @@ export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {
     HTTP_HOST: "127.0.0.1",
     APP_VERSION: "integration-test",
     SHUTDOWN_TIMEOUT_MS: "5000",
+    ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     ...overrides,
   });
   return { ...config, httpPort: 0 };

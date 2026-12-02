@@ -6,16 +6,14 @@ import {
   createRedisConnection,
   createSystemProcessor,
   createWorker,
-  type ManagedWorker,
-  type SystemJobData,
-  type SystemJobResult,
+  type WorkerHandle,
 } from "../infrastructure/queue/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { Lifecycle } from "./lifecycle.js";
 
 export interface WorkerApp {
   readonly lifecycle: Lifecycle;
-  readonly workers: readonly ManagedWorker<SystemJobData, SystemJobResult>[];
+  readonly workers: readonly WorkerHandle[];
 }
 
 export interface StartOptions {
@@ -50,7 +48,7 @@ export async function startWorker(
     });
     lifecycle.register("worker:system", () => system.close());
 
-    await system.worker.waitUntilReady();
+    await system.waitUntilReady();
     return { lifecycle, workers: [system] };
   } catch (error) {
     logger.error({ err: error }, "worker failed to start");
@@ -63,7 +61,7 @@ async function main(): Promise<void> {
   const { config, logger } = bootstrapProcess("worker");
   const app = await startWorker(config, logger, { exit: (code) => process.exit(code) });
   app.lifecycle.installProcessHandlers();
-  logger.info({ queues: app.workers.map((managed) => managed.worker.name) }, "process ready");
+  logger.info({ queues: app.workers.map((worker) => worker.queue) }, "process ready");
 }
 
 if (isMainModule(import.meta.url)) {

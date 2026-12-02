@@ -1,0 +1,12 @@
+common-error-generic = Something went wrong. Please try again a bit later.
+common-error-forbidden = You don't have permission to do this.
+common-error-not-found = Not found. It may have been deleted.
+common-error-expired = This button has expired. Open the menu again.
+common-btn-back = ⬅️ Back
+common-btn-cancel = ✖️ Cancel
+common-btn-confirm = ✅ Confirm
+common-btn-close = Close
+common-btn-yes = Yes
+common-btn-no = No
+common-cancelled = Cancelled.
+common-done = Done.

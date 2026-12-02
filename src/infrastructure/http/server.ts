@@ -9,6 +9,7 @@ import type {
   FastifyRequest,
 } from "fastify";
 
+import { DomainError } from "../../shared/index.js";
 import type { Logger } from "../logger/index.js";
 import { redactUrl } from "../logger/index.js";
 import { registerHealthRoutes, type ReadinessCheck } from "./health-routes.js";
@@ -61,6 +62,25 @@ class AppLogController extends LogController {
   }
 }
 
+/**
+ * Proxies whose `X-Forwarded-*` headers are trusted: loopback plus private
+ * ranges, so Angie's headers still work through the Docker bridge network.
+ */
+export const TRUSTED_PROXIES = [
+  "127.0.0.1",
+  "::1",
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+] as const;
+
+/** HTTP status for a `DomainError` code: `*_not_found` → 404, `*_forbidden` → 403, else 400. */
+export function domainErrorStatus(code: string): 400 | 403 | 404 {
+  if (code.endsWith("_not_found")) return 404;
+  if (code.endsWith("_forbidden")) return 403;
+  return 400;
+}
+
 /** Stable snake_case error code for responses; never the raw message. */
 function errorCode(error: FastifyError, statusCode: number): string {
   if (statusCode >= 500) return "internal_error";
@@ -79,12 +99,27 @@ export function createHttpServer(options: HttpServerOptions): FastifyInstance {
     loggerInstance: logger as FastifyBaseLogger,
     logController: new AppLogController({ requestIdLogLabel: "reqId" }),
     genReqId: () => randomUUID(),
-    trustProxy: "127.0.0.1",
+    trustProxy: [...TRUSTED_PROXIES],
     return503OnClosing: true,
     bodyLimit: 1024 * 1024,
   });
 
-  server.setErrorHandler((error: FastifyError, request, reply) => {
+  server.setErrorHandler((error: FastifyError | DomainError, request, reply) => {
+    if (error instanceof DomainError) {
+      const statusCode = domainErrorStatus(error.code);
+      // Never log `params`: they may hold user ids or names.
+      request.log.warn(
+        { reqId: request.id, ...requestFields(request), statusCode, code: error.code },
+        "request rejected",
+      );
+      const body: Record<string, unknown> = { error: error.code, messageKey: error.messageKey };
+      if (options.exposeErrorDetails) {
+        body.message = error.message;
+        body.stack = error.stack;
+      }
+      return reply.status(statusCode).send(body);
+    }
+
     const statusCode =
       typeof error.statusCode === "number" && error.statusCode >= 400 ? error.statusCode : 500;
     const code = errorCode(error, statusCode);

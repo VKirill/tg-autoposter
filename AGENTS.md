@@ -37,7 +37,7 @@ tg-autoposter/
 │   │   └── http/               # Fastify server, error handler, health routes
 │   ├── shared/                 # Result, DomainError, clock, withTimeout
 │   └── modules/                # Feature modules (empty; see README.md inside)
-├── test/                       # Integration tests, boundary test, fixtures, setup/services.ts
+├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
 ├── drizzle/                    # SQL migrations and drizzle-kit metadata
 ├── docker/
 │   ├── Dockerfile              # One image for all roles

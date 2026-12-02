@@ -1,0 +1,57 @@
+{
+  "name": "tg-autoposter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant Telegram autoposting service: scheduling, pinning and auto-deleting channel posts.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^24.15.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@11.8.0",
+  "scripts": {
+    "dev:webhook": "tsx watch --env-file-if-exists=.env src/apps/webhook-server.ts",
+    "dev:worker": "tsx watch --env-file-if-exists=.env src/apps/worker.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start:webhook": "node dist/apps/webhook-server.js",
+    "start:worker": "node dist/apps/worker.js",
+    "migrate": "tsx --env-file-if-exists=.env src/apps/migrate.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "db:generate": "drizzle-kit generate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "24.19.4",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "bullmq": "^6.7.10",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.0",
+    "pino": "^10.4.0",
+    "postgres": "^4.2.0",
+    "zod": "^4.6.7"
+  }
+}

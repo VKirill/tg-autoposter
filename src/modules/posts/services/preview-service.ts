@@ -7,6 +7,12 @@ import type { BotHandle, ChannelView } from "../../channels/index.js";
 import { hasBlockingIssues, toSendPlan, type ContentIssue } from "../models/post-content.js";
 import type { NoteRow, PostRow } from "../schema.js";
 import { executeSendPlan } from "./telegram-sender.js";
+import {
+  identityRenderHooks,
+  renderInputFor,
+  type RenderHooksRef,
+  type RenderWarning,
+} from "./render-hooks.js";
 
 export type Translate = (key: string, params?: I18nParams) => string;
 
@@ -35,11 +41,14 @@ export interface PreviewServiceDeps {
   readonly i18n: I18n;
   readonly logger: Logger;
   readonly buildKeyboard: DraftKeyboardBuilder;
+  /** Template rendering and extra menu rows (Task 31); identity when absent. */
+  readonly hooks?: RenderHooksRef;
 }
 
 /** Sends a silent copy of the content, then the draft menu message. */
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const log = deps.logger.child({ component: "preview" });
+  const hooks = () => deps.hooks?.current ?? identityRenderHooks;
 
   const service: PreviewService = {
     menuText(t, { post, channel, issues }) {
@@ -59,13 +68,30 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
 
     async send(handle, chatId, input) {
       const t: Translate = (key, params) => deps.i18n.t(input.locale, key, params);
-      if (!hasBlockingIssues(input.issues)) {
+      const { post } = input;
+      let issues: readonly ContentIssue[] = input.issues;
+      let warnings: readonly RenderWarning[] = [];
+      if (!hasBlockingIssues(issues)) {
         try {
-          await executeSendPlan(
-            handle.api,
-            chatId,
-            toSendPlan(input.note.content, { silent: true }),
+          const rendered = await hooks().render(
+            renderInputFor(post, input.channel?.botId ?? "", input.note.content, "preview"),
           );
+          if (!rendered.ok) {
+            issues = [...issues, ...rendered.error];
+          } else {
+            warnings = rendered.value.warnings;
+            await executeSendPlan(
+              handle.api,
+              chatId,
+              toSendPlan(
+                rendered.value.content,
+                { ...post.options, silent: true },
+                {
+                  inlineKeyboard: rendered.value.keyboard,
+                },
+              ),
+            );
+          }
         } catch (error) {
           const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
           log.warn(
@@ -79,8 +105,26 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
           );
         }
       }
-      await handle.api.sendMessage(chatId, service.menuText(t, input), {
-        reply_markup: deps.buildKeyboard(t, input.post, input.channel),
+      const lines = [service.menuText(t, { ...input, issues })];
+      for (const warning of warnings) {
+        lines.push(`⚠️ ${t(`posts-render-warning-${warning.replaceAll("_", "-")}`)}`);
+      }
+      const keyboard = deps.buildKeyboard(t, post, input.channel);
+      const rowInput = {
+        tenantId: post.tenantId,
+        postId: post.id,
+        postNumber: post.number,
+        status: post.status,
+        locale: input.locale,
+      };
+      const [extraRows, issueRows] = await Promise.all([
+        hooks().menuRows(rowInput),
+        hooks().issueActions({ ...rowInput, issues }),
+      ]);
+      await handle.api.sendMessage(chatId, lines.join("\n"), {
+        reply_markup: {
+          inline_keyboard: [...keyboard.inline_keyboard, ...issueRows, ...extraRows],
+        },
       });
     },
   };

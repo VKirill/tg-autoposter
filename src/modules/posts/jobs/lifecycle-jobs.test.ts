@@ -65,7 +65,7 @@ const CHANNEL: ChannelView = {
   discussionChatId: null,
   rights: {} as ChannelView["rights"],
   rightsCheckedAt: PUBLISHED_AT,
-  settings: {},
+  settings: { requireErid: false },
 };
 
 /** In-memory `LifecycleStore` with the same "set once" rule as the database one. */

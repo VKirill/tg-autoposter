@@ -85,8 +85,8 @@ export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {
  * Logger that keeps lines in memory and prints them only when the current test
  * fails, so passing runs stay quiet. `LOG_LEVEL=debug` (or trace) also streams them live.
  */
-export function captureLogs(): Logger {
-  const lines: string[] = [];
+export function captureLogs(sink?: string[]): Logger {
+  const lines = sink ?? [];
   const live = process.env.LOG_LEVEL === "debug" || process.env.LOG_LEVEL === "trace";
   const logger = createLogger({
     level: "debug",

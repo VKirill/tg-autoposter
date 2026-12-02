@@ -4,6 +4,7 @@ import type { DbOrTx } from "../../infrastructure/db/index.js";
 import type { Locale } from "../../infrastructure/i18n/index.js";
 import type { ChannelKind, DeactivationReason } from "./models/channel-kind.js";
 import type { BotRightsSnapshot } from "./models/channel-rights.js";
+import type { ChannelSettings } from "./models/channel-settings.js";
 
 /** A tenant bot's API and identity, without its token. */
 export interface BotHandle {
@@ -41,5 +42,5 @@ export interface ChannelView {
   readonly discussionChatId: number | null;
   readonly rights: BotRightsSnapshot;
   readonly rightsCheckedAt: Date;
-  readonly settings: Readonly<Record<string, unknown>>;
+  readonly settings: ChannelSettings;
 }

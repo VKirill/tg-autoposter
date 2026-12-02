@@ -12,3 +12,4 @@ export {
   startHttpServer,
   type HttpServerOptions,
 } from "./server.js";
+export { registerRateLimit, type RateLimitOptions } from "./rate-limit.js";

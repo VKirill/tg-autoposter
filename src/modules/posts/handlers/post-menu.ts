@@ -89,13 +89,31 @@ export async function renderDraftMenu(
   deps: PostHandlerDeps,
   loaded: LoadedPost,
 ): Promise<void> {
-  const issues = loaded.note ? validate(loaded.note.content) : [];
+  const issues = loaded.note
+    ? validate(loaded.note.content, { longFormat: loaded.post.options.longFormat ?? "none" })
+    : [];
   const text = deps.preview.menuText(ctx.t, {
     post: loaded.post,
     channel: loaded.channel,
     issues,
   });
-  await showMenu(ctx, text, buildDraftKeyboard(ctx.t, loaded.post, loaded.channel));
+  const rowInput = {
+    tenantId: loaded.post.tenantId,
+    postId: loaded.post.id,
+    postNumber: loaded.post.number,
+    status: loaded.post.status,
+    locale: ctx.locale,
+  };
+  const [extraRows, issueRows] = deps.hooks
+    ? await Promise.all([
+        deps.hooks.current.menuRows(rowInput),
+        deps.hooks.current.issueActions({ ...rowInput, issues }),
+      ])
+    : [[], []];
+  const keyboard = buildDraftKeyboard(ctx.t, loaded.post, loaded.channel);
+  await showMenu(ctx, text, {
+    inline_keyboard: [...keyboard.inline_keyboard, ...issueRows, ...extraRows],
+  });
 }
 
 /** The list of channels the user may post to; picks go to `p|<n>|chs.<channelNo>`. */

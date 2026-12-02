@@ -31,6 +31,8 @@ docker compose -f docker/compose.yml --env-file .env up -d
 | `worker`           | Starts after `migrate` and a healthy Redis                                                                                      |
 | `telegram-bot-api` | Local Bot API Server, only with `--profile local-bot-api`; needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org |
 
+The named volume `media-data` is mounted at `/data/media` in `webhook-server` and `worker` for link-preview images and processed media.
+
 App services read `../.env` (relative to `docker/`; override with `APP_ENV_FILE`). Inside the stack, `DATABASE_URL` points to `postgres:5432` and `REDIS_URL` to `redis:6379`. Every service uses the `json-file` log driver capped at 10 MB × 5 files.
 
 ## Staging on OVH

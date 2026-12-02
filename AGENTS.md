@@ -46,7 +46,10 @@ tg-autoposter/
 │   └── modules/
 │       ├── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
 │       ├── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check, forum topics
-│       └── posts/              # Notes, drafts, albums, scheduling, slots, publish job, content plan, pin/unpin/delete, recurring, batch edits
+│       ├── posts/              # Notes, drafts, albums, scheduling, slots, publish job, content plan, pin/unpin/delete, recurring, batch edits, long formats
+│       ├── templates/          # Channel templates, default options, reaction buttons, hidden text, quizzes, long-post chooser, media preview route
+│       ├── analytics/          # Ad deals, advertisers, finance, member snapshots, post stats, tracked links (schema and repositories so far)
+│       └── audience/           # Join requests, welcomes, subscriber tracking, broadcasts
 ├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
 │   └── support/                # Fake Bot API server, update builders, bot harness, channel and posting fixtures

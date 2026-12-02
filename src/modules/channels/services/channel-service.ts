@@ -15,6 +15,7 @@ import {
   type TenantContext,
 } from "../../../shared/index.js";
 import { channelKindFromChat } from "../models/channel-kind.js";
+import { normalizeChannelSettings } from "../models/channel-settings.js";
 import {
   allowedActions,
   missingActions,
@@ -144,7 +145,7 @@ export function toChannelView(row: ChannelRow): ChannelView {
     discussionChatId: row.discussionChatId,
     rights: row.botRights,
     rightsCheckedAt: row.rightsCheckedAt,
-    settings: row.settings,
+    settings: normalizeChannelSettings(row.settings),
   };
 }
 

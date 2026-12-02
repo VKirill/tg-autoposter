@@ -122,6 +122,16 @@ export function settingsView(
       callback_data: settingsCb(postNumber, "prt"),
     },
   ]);
+  rows.push([
+    {
+      text: t(
+        options.templateEnabled === false
+          ? "posts-options-template-off"
+          : "posts-options-template-on",
+      ),
+      callback_data: settingsCb(postNumber, "tpl"),
+    },
+  ]);
   if (channel.forum) {
     rows.push([
       {
@@ -320,6 +330,12 @@ export function registerPostSettingsMenu(
       await apply(ctx, tenant, post.id, postNumber, { [key]: post.options[key] !== true });
       return;
     }
+    if (arg === "tpl") {
+      await apply(ctx, tenant, post.id, postNumber, {
+        templateEnabled: post.options.templateEnabled === false,
+      });
+      return;
+    }
     if (arg === "tp") {
       await ctx.answerCallbackQuery();
       await renderTopics(ctx, tenant, card, 0);
@@ -327,7 +343,7 @@ export function registerPostSettingsMenu(
     }
     if (arg === "back") {
       await ctx.answerCallbackQuery();
-      await renderPostCard(ctx, deps.queries, tenant, postNumber);
+      await renderPostCard(ctx, deps, tenant, postNumber);
       return;
     }
     if (arg === "pin") {

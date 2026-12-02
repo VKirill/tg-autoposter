@@ -89,6 +89,11 @@ export function registerChannelsMenu(
       ),
     ].join("\n");
     const n = channel.number;
+    const sectionRows: InlineKeyboardButton[][] = [];
+    for (const section of deps.cardSections?.list() ?? []) {
+      if (section.visible && !(await section.visible(ctx, channel.id))) continue;
+      sectionRows.push([{ text: ctx.t(section.labelKey), callback_data: section.callbackData(n) }]);
+    }
     await showMenu(ctx, text, {
       inline_keyboard: [
         [
@@ -101,6 +106,7 @@ export function registerChannelsMenu(
             ? { text: ctx.t("channels-btn-disconnect"), callback_data: cb(n, "off") }
             : { text: ctx.t("channels-btn-reconnect"), callback_data: cb(n, "on") },
         ],
+        ...sectionRows,
         [{ text: ctx.t("channels-btn-back"), callback_data: cb(0, "list.0") }],
       ],
     });

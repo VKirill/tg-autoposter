@@ -11,6 +11,7 @@ import type { TopicService } from "../services/topic-service.js";
 import type { TenantDirectory } from "../types.js";
 import { registerAddChannel } from "./add-channel.js";
 import { registerChannelsMenu } from "./channels-menu.js";
+import type { ChannelCardSections } from "./card-sections.js";
 import { registerChatMigration } from "./chat-migration.js";
 import { registerForumTopics } from "./forum-topics.js";
 import { registerJoin } from "./join.js";
@@ -31,6 +32,8 @@ export interface ChannelHandlerDeps {
   openMainMenu(ctx: BotContext): Promise<void>;
   /** May this user connect chats and manage them (tenant admins; Task 16 adds team rights). */
   canManageChannels(ctx: BotContext): Promise<boolean>;
+  /** Buttons other modules add to the channel card (Task 31). */
+  readonly cardSections?: ChannelCardSections;
 }
 
 /** Tenant owners and admins manage channels. */

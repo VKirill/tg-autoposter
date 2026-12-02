@@ -1,7 +1,11 @@
 import type { Queue } from "bullmq";
 
 import type { AppConfig } from "../infrastructure/config/index.js";
-import { createSecretBox, parseEncryptionKey } from "../infrastructure/crypto/index.js";
+import {
+  createSecretBox,
+  createSignedTokenCodec,
+  parseEncryptionKey,
+} from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import type { Clock } from "../shared/index.js";
@@ -26,8 +30,14 @@ import {
   createMenuRegistry,
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
+import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
+import {
+  createTemplatesModule,
+  disabledAiShortener,
+  type AiShortener,
+} from "../modules/templates/index.js";
 import { createBotCredentialsProvider, createTenantsModule } from "../modules/tenants/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createTenantDirectory } from "./tenant-directory.js";
@@ -44,6 +54,8 @@ export interface StartOptions {
   readonly exit?: (code: number) => void;
   /** Fixed time for tests; defaults to the system clock. */
   readonly clock?: Clock;
+  /** Test-only dependency substitutions; production apps use the defaults. */
+  readonly overrides?: { readonly aiShortener?: AiShortener };
 }
 
 /** Queues that run one job at a time. */
@@ -77,6 +89,10 @@ export async function startWorker(
     lifecycle.register("redis:queue", () => closeRedis(queueRedis));
 
     const i18n = await loadI18n(config, logger);
+    const mediaPreviewCodec = createSignedTokenCodec(
+      parseEncryptionKey(config.encryptionKey),
+      "media-preview",
+    );
     const secretBox = createSecretBox({
       key: parseEncryptionKey(config.encryptionKey),
       ...(config.encryptionKeyPrevious
@@ -140,6 +156,11 @@ export async function startWorker(
       lifecycle.register(`queue:${name}`, () => queue.close());
       return queue;
     };
+    const rateLimiter = createBotRateLimiter({
+      redis: queueRedis,
+      botRatePerSecond: config.botSendRatePerSecond,
+      logger,
+    });
     const posts = createPostsModule({
       db: database.db,
       redis: queueRedis,
@@ -152,18 +173,64 @@ export async function startWorker(
       channels: channels.api,
       tenantDirectory,
       getBotApi,
-      rateLimiter: createBotRateLimiter({
-        redis: queueRedis,
-        botRatePerSecond: config.botSendRatePerSecond,
-        logger,
-      }),
+      rateLimiter,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    const templates = createTemplatesModule({
+      db: database.db,
+      logger,
+      i18n,
+      defaultLocale: config.defaultLocale,
+      posts: posts.api,
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      rateLimiter,
+      postLifecycleQueue: producer(QUEUE_NAMES.postLifecycle),
+      mediaQueue: producer(QUEUE_NAMES.media),
+      integrationsQueue: producer(QUEUE_NAMES.integrations),
+      publicBaseUrl: config.publicBaseUrl,
+      mediaDir: config.mediaDir,
+      richMessagesEnabled: config.richMessagesEnabled,
+      mediaPreviewCodec,
+      aiShortener: options.overrides?.aiShortener ?? disabledAiShortener,
+      apiRoot: config.telegramApiRoot,
+      registerChannelCardSection: channels.registerChannelCardSection,
+    });
+    posts.registerRenderHooks(templates.renderHooks);
+
+    // Rights warnings reach tenant admins through the channels notifier.
+    const audienceNotifier: AudienceNotifier = {
+      async notifyChannelManagers(tenantId, channelId, messageKey, params) {
+        const channel = await channels.api.getChannel({ tenantId }, channelId);
+        if (!channel) return;
+        await channels.api.notifyTenantAdmins(tenantId, channel.botId, messageKey, params);
+      },
+    };
+    const audience = createAudienceModule({
+      db: database.db,
+      redis: queueRedis,
+      queues: { audience: producer(QUEUE_NAMES.audience) },
+      channels: channels.api,
+      posts: posts.api,
+      i18n,
+      logger,
+      notifier: audienceNotifier,
+      botApi: getBotApi,
       ...(options.clock ? { clock: options.clock } : {}),
     });
 
-    const jobs: readonly JobRegistration[] = [...tenants.jobs, ...channels.jobs, ...posts.jobs];
+    const jobs: readonly JobRegistration[] = [
+      ...tenants.jobs,
+      ...channels.jobs,
+      ...templates.jobs,
+      ...audience.jobs,
+      ...posts.jobs,
+    ];
     const schedulers: readonly SchedulerRegistration[] = [
       ...tenants.schedulers,
       ...channels.schedulers,
+      ...templates.schedulers,
       ...posts.schedulers,
     ];
     for (const name of new Set<QueueName>([

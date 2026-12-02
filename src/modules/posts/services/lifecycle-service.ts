@@ -36,12 +36,18 @@ export type LifecyclePatch = Pick<PostOptions, "pin" | "unpinAfterMinutes" | "de
 export type PostOptionsPatch = Partial<
   Pick<
     PostOptions,
-    "pin" | "unpinAfterMinutes" | "deleteAfterMinutes" | "silent" | "protect" | "topicThreadId"
+    | "pin"
+    | "unpinAfterMinutes"
+    | "deleteAfterMinutes"
+    | "silent"
+    | "protect"
+    | "topicThreadId"
+    | "templateEnabled"
   >
 >;
 
 /** Send options only matter before publishing. */
-const SEND_OPTION_KEYS = ["silent", "protect", "topicThreadId"] as const;
+const SEND_OPTION_KEYS = ["silent", "protect", "topicThreadId", "templateEnabled"] as const;
 const SEND_OPTIONS_EDITABLE = new Set(["draft", "scheduled", "failed", "cancelled"]);
 
 export interface LifecycleUpdate {

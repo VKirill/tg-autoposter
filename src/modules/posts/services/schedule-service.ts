@@ -23,6 +23,8 @@ import { postRepository } from "../repositories/post-repository.js";
 import { slotRepository } from "../repositories/slot-repository.js";
 import type { PostRow } from "../schema.js";
 import type { PostFollowUps } from "./follow-ups.js";
+import { mergeDefaults } from "../models/post-options.js";
+import { identityRenderHooks, renderInputFor, type RenderHooksRef } from "./render-hooks.js";
 import { postErrors, scheduleErrors } from "./post-errors.js";
 
 export const PUBLISH_JOB = "publish";
@@ -46,6 +48,8 @@ export interface ScheduleServiceDeps {
   readonly canEdit: (tenant: TenantContext, post: PostRow) => Promise<boolean>;
   readonly logger: Logger;
   readonly clock: Clock;
+  /** Template rendering and channel defaults (Task 31); identity when absent. */
+  readonly hooks?: RenderHooksRef;
   /** Stops a recurring series when its parent is cancelled (Task 27). */
   readonly repeat?: { stopRepeat(postId: string, reason: "parent_cancelled"): Promise<void> };
 }
@@ -68,6 +72,7 @@ const channelNotFound = () => new DomainError("channel_not_found", "channels-err
 export function createScheduleService(deps: ScheduleServiceDeps): ScheduleService {
   const { db, channels, clock } = deps;
   const log = deps.logger.child({ component: "schedule" });
+  const hooks = () => deps.hooks?.current ?? identityRenderHooks;
 
   /** Who may schedule this post into its channel, and is the content publishable. */
   async function assertCanSchedule(
@@ -79,7 +84,10 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
     const note = post.noteId
       ? await noteRepository.findNoteById(db, tenant.tenantId, post.noteId)
       : null;
-    if (!note || hasBlockingIssues(validate(note.content))) {
+    if (
+      !note ||
+      hasBlockingIssues(validate(note.content, { longFormat: post.options.longFormat ?? "none" }))
+    ) {
       return err(postErrors.contentInvalid());
     }
     const role = await channels.requirePermission(tenant, post.channelId, permission);
@@ -89,6 +97,14 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
     }
     const channel = await channels.requireRights(tenant, post.channelId, ["publish"]);
     if (!channel.ok) return channel;
+    // The template may push the content over a limit (e.g. caption + signature).
+    const rendered = await hooks().render(
+      renderInputFor(post, channel.value.botId, note.content, "publish"),
+    );
+    if (!rendered.ok) {
+      const issue = rendered.error.find((item) => item.severity === "error");
+      return err(issue ? postErrors.renderIssue(issue) : postErrors.contentInvalid());
+    }
     if (post.status === "publishing") return err(scheduleErrors.inProgress());
     if (!canTransition(post.status, "scheduled")) {
       return err(postErrors.wrongStatus({ status: post.status }));
@@ -171,9 +187,15 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
       if (!permitted.ok) return permitted;
       const rights = await channels.requireRights(tenant, channel.id, ["publish"]);
       if (!rights.ok) return rights;
+      const defaults = await hooks().defaultOptions({
+        tenantId: tenant.tenantId,
+        channelId: channel.id,
+        profile: post.kind,
+      });
       const row = await db.transaction(async (tx) => {
         const updated = await postRepository.updatePost(tx, tenant.tenantId, postId, {
           channelId: channel.id,
+          options: mergeDefaults(post.options, defaults),
         });
         await postEventRepository.insertEvent(tx, {
           postId,

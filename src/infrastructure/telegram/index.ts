@@ -33,4 +33,9 @@ export {
   type TelegramErrorSummary,
 } from "./telegram-errors.js";
 export { createUpdateDedupe, type UpdateDedupe } from "./update-dedupe.js";
+export {
+  fetchTelegramFile,
+  TelegramFileTooBigError,
+  type FetchTelegramFileOptions,
+} from "./file-download.js";
 export { registerWebhookRoute, type WebhookRouteOptions } from "./webhook-route.js";

@@ -14,6 +14,7 @@ import {
 
 import { CHANNEL_KINDS, DEACTIVATION_REASONS, MEMBER_ROLES } from "./models/channel-kind.js";
 import type { BotRightsSnapshot } from "./models/channel-rights.js";
+import type { ChannelSettings } from "./models/channel-settings.js";
 import type { PermissionOverrides } from "./models/permissions.js";
 
 /**
@@ -42,7 +43,7 @@ export const channels = pgTable(
     botRights: jsonb().notNull().$type<BotRightsSnapshot>(),
     rightsCheckedAt: timestamp({ withTimezone: true, mode: "date" }).notNull(),
     discussionChatId: bigint({ mode: "number" }),
-    settings: jsonb().notNull().default({}).$type<Record<string, unknown>>(),
+    settings: jsonb().notNull().default({}).$type<ChannelSettings>(),
     createdBy: bigint({ mode: "number" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

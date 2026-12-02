@@ -11,7 +11,15 @@ import type {
   SchedulerRegistration,
 } from "../../infrastructure/queue/index.js";
 import type { BotContext, MenuSection } from "../../infrastructure/telegram/index.js";
-import { systemClock, type Clock } from "../../shared/index.js";
+import {
+  err,
+  ok,
+  systemClock,
+  type Clock,
+  type DomainError,
+  type Result,
+  type TenantContext,
+} from "../../shared/index.js";
 import type { BotApiProvider, ChannelsApi, TenantDirectory } from "../channels/index.js";
 import { createPostsComposer } from "./handlers/composer.js";
 import { formatWhen } from "./handlers/format.js";
@@ -28,6 +36,7 @@ import { createPostQueryService, type PostQueryService } from "./services/post-q
 import type { PostFollowUps } from "./services/follow-ups.js";
 import { createLifecycleStore } from "./repositories/lifecycle-store.js";
 import { createRepeatStore } from "./repositories/repeat-store.js";
+import { noteRepository } from "./repositories/note-repository.js";
 import { postEventRepository } from "./repositories/post-event-repository.js";
 import { postRepository } from "./repositories/post-repository.js";
 import { createBatchService } from "./services/batch-service.js";
@@ -39,10 +48,29 @@ import {
 import { createLifecycleService, type LifecycleService } from "./services/lifecycle-service.js";
 import { createPostNotifier } from "./services/post-notifier.js";
 import { createPreviewService } from "./services/preview-service.js";
+import { createPostEditingApi, type PostEditingApi } from "./services/post-editing-api.js";
+import { postErrors } from "./services/post-errors.js";
 import { createScheduleService, type ScheduleService } from "./services/schedule-service.js";
 import { createSlotService } from "./services/slot-service.js";
+import { createRenderHooksRef, type PostRenderHooks } from "./services/render-hooks.js";
+import { buildFromMessage, toSendPlan, validate } from "./models/post-content.js";
+import { executeSendPlan } from "./services/telegram-sender.js";
+import type { PostContentJson } from "./models/post-content-json.js";
+import type { PostOptions } from "./models/post-options.js";
+import type { PostKind, PostStatus } from "./models/post-status.js";
 
-export type { PostContentJson } from "./models/post-content-json.js";
+export type { PostContentJson, ContentEntity, UrlButton } from "./models/post-content-json.js";
+export type { ContentIssue, ContentIssueCode } from "./models/post-content.js";
+export { mergeDefaults, type PostOptions } from "./models/post-options.js";
+export type { PostKind } from "./models/post-status.js";
+export {
+  identityRenderHooks,
+  type AfterPublishInput,
+  type PostRenderHooks,
+  type PostRenderInput,
+  type RenderedPost,
+  type RenderWarning,
+} from "./services/render-hooks.js";
 export type { PostStatus } from "./models/post-status.js";
 export { ALBUM_FLUSH_JOB, type AlbumFlushJobData } from "./services/album-buffer.js";
 export { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
@@ -51,6 +79,7 @@ export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";
 export type { PostSummary } from "./services/post-query-service.js";
+export type { EditablePost } from "./services/post-editing-api.js";
 
 /** Public posts API used by later modules (lifecycle, templates, integrations). */
 export interface PostsApi {
@@ -66,6 +95,59 @@ export interface PostsApi {
   readonly getPostSummary: PostQueryService["getPostSummary"];
   readonly listPostsInRange: PostQueryService["listPostsInRange"];
   readonly getPostContent: PostQueryService["getPostContent"];
+  /** Telegram limits of content (templates re-check after adding a signature). */
+  readonly validateContent: typeof validate;
+  /** One Telegram message → structured content (audience welcomes reuse the same model). */
+  readonly buildContentFromMessage: typeof buildFromMessage;
+  /** Structured content → the exact Bot API send steps. */
+  readonly contentToSendPlan: typeof toSendPlan;
+  /** Runs a send plan through a bot `Api` and returns the sent message ids. */
+  readonly executeSendPlan: typeof executeSendPlan;
+  /** A post by its per-tenant number, without permission checks. */
+  readonly findPostByNumber: (tenantId: string, postNumber: number) => Promise<PostLookup | null>;
+  /** The post by number when the acting user may edit it (Task 32). */
+  readonly getPostForEdit: PostEditingApi["getPostForEdit"];
+  /** Sends the draft preview and menu to the acting user again (Task 32). */
+  readonly refreshPreview: PostEditingApi["refreshPreview"];
+  /** Replaces text/media of a draft or the text of a published post (Task 33). */
+  readonly replaceContent: DraftService["replaceContent"];
+  /** Enters the normal content-edit flow for the acting user (Task 33). */
+  readonly startContentEdit: PostEditingApi["startContentEdit"];
+  /** Stores the selected long-post format in `post.options` (Task 33). */
+  readonly setLongFormat: (
+    tenant: TenantContext,
+    postId: string,
+    format: "none" | "link_preview" | "rich",
+  ) => Promise<Result<void, DomainError>>;
+  /** System/job access by post id; no user permissions, still inside the posts boundary. */
+  readonly getPostForSystem: (postId: string) => Promise<SystemPostView | null>;
+}
+
+export interface PostLookup {
+  readonly id: string;
+  readonly channelId: string | null;
+  readonly kind: PostKind;
+  readonly status: PostStatus;
+  readonly messageIds: readonly number[];
+  readonly editorTelegramUserId: number;
+  readonly noteId: string | null;
+  readonly chatId: number | null;
+  readonly longFormat: "none" | "link_preview" | "rich";
+}
+
+/** Everything a system job needs to act on a post without knowing its tenant first. */
+export interface SystemPostView {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly number: number;
+  readonly channelId: string | null;
+  readonly kind: PostKind;
+  readonly status: PostStatus;
+  readonly options: PostOptions;
+  readonly editorTelegramUserId: number;
+  readonly content: PostContentJson | null;
+  readonly botId: string | null;
+  readonly chatId: number | null;
 }
 
 export interface PostsModuleDeps {
@@ -85,6 +167,8 @@ export interface PostsModuleDeps {
 
 export interface PostsModule {
   readonly api: PostsApi;
+  /** The templates module renders posts through these hooks (Task 31). */
+  registerRenderHooks(hooks: PostRenderHooks): void;
   readonly composer: Composer<BotContext>;
   readonly menuSections: readonly MenuSection[];
   readonly jobs: readonly JobRegistration[];
@@ -94,6 +178,7 @@ export interface PostsModule {
 /** Drafts, scheduling and publishing of posts. */
 export function createPostsModule(deps: PostsModuleDeps): PostsModule {
   const logger = deps.logger.child({ module: "posts" });
+  const hooks = createRenderHooksRef();
   const editor = createEditService({
     db: deps.db,
     channels: deps.channels,
@@ -106,13 +191,24 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     directory: deps.tenantDirectory,
     logger,
     editPublished: editor.editPublished,
+    hooks,
   });
   const preview = createPreviewService({
     i18n: deps.i18n,
     logger,
     buildKeyboard: buildDraftKeyboard,
+    hooks,
   });
   const flow = createCaptureFlow({ redis: deps.redis, i18n: deps.i18n, drafts, preview, logger });
+  const editing = createPostEditingApi({
+    drafts,
+    preview,
+    getBotApi: deps.getBotApi,
+    directory: deps.tenantDirectory,
+    validate,
+    setEditMode: flow.setEditMode,
+    logger,
+  });
   const albums = createAlbumBuffer({
     redis: deps.redis,
     queue: deps.queues.postLifecycle,
@@ -153,6 +249,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     canEdit: drafts.canEdit,
     logger,
     clock,
+    hooks,
   });
   const slots = createSlotService({ db: deps.db, channels: deps.channels, logger });
   const queries = createPostQueryService({
@@ -196,6 +293,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     i18n: deps.i18n,
     clock,
     logger,
+    hooks,
     async scheduledText(locale, post, tenant) {
       const channel = post.channelId
         ? await deps.channels.getChannel(tenant, post.channelId)
@@ -227,6 +325,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       followUps,
       logger,
       clock,
+      hooks,
     }),
   ];
   const lifecycleHandlers = createLifecycleJobHandlers({
@@ -264,6 +363,75 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       getPostSummary: queries.getPostSummary,
       listPostsInRange: queries.listPostsInRange,
       getPostContent: queries.getPostContent,
+      validateContent: validate,
+      buildContentFromMessage: buildFromMessage,
+      contentToSendPlan: toSendPlan,
+      executeSendPlan,
+      getPostForEdit: editing.getPostForEdit,
+      refreshPreview: editing.refreshPreview,
+      replaceContent: drafts.replaceContent,
+      startContentEdit: editing.startContentEdit,
+      async setLongFormat(tenant, postId, format) {
+        const post = await postRepository.findPostById(deps.db, tenant.tenantId, postId);
+        if (!post) return err(postErrors.notFound());
+        if (tenant.actorTelegramId !== 0 && !(await drafts.canEdit(tenant, post))) {
+          return err(postErrors.forbidden());
+        }
+        const updated = await postRepository.updatePost(deps.db, tenant.tenantId, postId, {
+          options: { ...post.options, longFormat: format },
+        });
+        if (!updated) return err(postErrors.notFound());
+        logger.info(
+          { tenantId: tenant.tenantId, botId: tenant.botId, postId, format },
+          "long format chosen",
+        );
+        return ok(undefined);
+      },
+      async getPostForSystem(postId) {
+        const post = await postRepository.findPostByIdForJob(deps.db, postId);
+        if (!post) return null;
+        const [note, channel] = await Promise.all([
+          post.noteId ? noteRepository.findNoteById(deps.db, post.tenantId, post.noteId) : null,
+          post.channelId
+            ? deps.channels.getChannel({ tenantId: post.tenantId }, post.channelId)
+            : null,
+        ]);
+        return {
+          id: post.id,
+          tenantId: post.tenantId,
+          number: post.number,
+          channelId: post.channelId,
+          kind: post.kind,
+          status: post.status,
+          options: post.options,
+          editorTelegramUserId: post.editorTelegramUserId,
+          content: note?.content ?? null,
+          botId: channel?.botId ?? null,
+          chatId: channel?.telegramChatId ?? null,
+        };
+      },
+      async findPostByNumber(tenantId, postNumber) {
+        const row = await postRepository.findPostByNumber(deps.db, tenantId, postNumber);
+        if (!row) return null;
+        const channel = row.channelId
+          ? await deps.channels.getChannel({ tenantId }, row.channelId)
+          : null;
+        return {
+          id: row.id,
+          channelId: row.channelId,
+          kind: row.kind,
+          status: row.status,
+          messageIds: row.messageIds,
+          editorTelegramUserId: row.editorTelegramUserId,
+          noteId: row.noteId,
+          chatId: channel?.telegramChatId ?? null,
+          longFormat: row.options.longFormat ?? "none",
+        };
+      },
+    },
+    registerRenderHooks(next) {
+      hooks.current = next;
+      logger.info("render hooks registered");
     },
     composer,
     menuSections: [

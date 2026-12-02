@@ -8,10 +8,12 @@ import type {
   UrlButton,
 } from "./post-content-json.js";
 import type { PostOptions } from "./post-options.js";
+import { toRichMessage } from "./rich-message.js";
 
 /** Telegram counts UTF-16 code units, the same units as entity offsets. */
 export const TEXT_LIMIT = 4096;
 export const CAPTION_LIMIT = 1024;
+export const RICH_TEXT_MAX = 16384;
 export const ALBUM_MIN = 2;
 export const ALBUM_MAX = 10;
 
@@ -253,7 +255,9 @@ export type ContentIssueCode =
   | "album_too_large"
   | "album_mixed_documents"
   | "album_unsupported_media"
-  | "album_buttons_dropped";
+  | "album_buttons_dropped"
+  | "link_preview_needs_single_photo"
+  | "preview_image_missing";
 
 export interface ContentIssue {
   readonly code: ContentIssueCode;
@@ -262,17 +266,60 @@ export interface ContentIssue {
 }
 
 /** Telegram limits checked before scheduling. */
-export function validate(content: PostContentJson): ContentIssue[] {
+export interface ValidateOptions {
+  readonly longFormat?: "none" | "link_preview" | "rich";
+}
+
+export function validate(content: PostContentJson, options: ValidateOptions = {}): ContentIssue[] {
   const issues: ContentIssue[] = [];
   const length = utf16Length(content.text);
   const count = content.media.length;
+  const longFormat = options.longFormat ?? "none";
   if (count === 0) {
     if (content.text.trim() === "") issues.push({ code: "empty", severity: "error", params: {} });
+    const limit = longFormat === "rich" ? RICH_TEXT_MAX : TEXT_LIMIT;
+    if (length > limit) {
+      issues.push({
+        code: "text_too_long",
+        severity: "error",
+        params: { length, limit },
+      });
+    }
+    if (longFormat === "link_preview") {
+      issues.push({
+        code: "link_preview_needs_single_photo",
+        severity: "error",
+        params: { count },
+      });
+    }
+    return issues;
+  }
+  if (longFormat === "link_preview") {
+    if (content.text.trim() === "") {
+      issues.push({ code: "empty", severity: "error", params: {} });
+    }
     if (length > TEXT_LIMIT) {
       issues.push({
         code: "text_too_long",
         severity: "error",
         params: { length, limit: TEXT_LIMIT },
+      });
+    }
+    if (count !== 1 || content.media[0]?.type !== "photo") {
+      issues.push({
+        code: "link_preview_needs_single_photo",
+        severity: "error",
+        params: { count },
+      });
+    }
+    return issues;
+  }
+  if (longFormat === "rich") {
+    if (length > RICH_TEXT_MAX) {
+      issues.push({
+        code: "text_too_long",
+        severity: "error",
+        params: { length, limit: RICH_TEXT_MAX },
       });
     }
     return issues;
@@ -312,8 +359,20 @@ export function hasBlockingIssues(issues: readonly ContentIssue[]): boolean {
   return issues.some((issue) => issue.severity === "error");
 }
 
+/** One inline button: a URL or callback button (template reactions, hidden text, quizzes). */
+export interface InlineButtonJson {
+  text: string;
+  url?: string;
+  callback_data?: string;
+}
+
 export interface InlineMarkupJson {
-  inline_keyboard: { text: string; url: string }[][];
+  inline_keyboard: InlineButtonJson[][];
+}
+
+export interface SendPlanExtras {
+  /** Rendered keyboard; replaces `content.buttons`. Albums never get a keyboard. */
+  readonly inlineKeyboard?: readonly (readonly InlineButtonJson[])[];
 }
 
 export interface InputMediaJson {
@@ -352,6 +411,13 @@ export type SendStep =
         caption_entities?: ContentEntity[];
         has_spoiler?: true;
         show_caption_above_media?: true;
+        reply_markup?: InlineMarkupJson;
+      };
+    }
+  | {
+      method: "sendRichMessage";
+      params: CommonSendParams & {
+        rich_message: unknown;
         reply_markup?: InlineMarkupJson;
       };
     }
@@ -395,20 +461,56 @@ function captionParams(content: PostContentJson) {
 }
 
 /** The exact Bot API calls that publish the content. */
-export function toSendPlan(content: PostContentJson, options: PostOptions): SendStep[] {
-  if (hasBlockingIssues(validate(content))) throw new Error("content has blocking issues");
+export function toSendPlan(
+  content: PostContentJson,
+  options: PostOptions,
+  extras: SendPlanExtras = {},
+): SendStep[] {
+  if (hasBlockingIssues(validate(content, { longFormat: options.longFormat ?? "none" }))) {
+    throw new Error("content has blocking issues");
+  }
   const common = commonParams(options);
+  const rows: InlineButtonJson[][] = extras.inlineKeyboard
+    ? extras.inlineKeyboard.map((row) => row.map((b) => ({ ...b })))
+    : content.buttons.map((row) => row.map((b) => ({ text: b.text, url: b.url })));
   const markup: InlineMarkupJson | undefined =
-    content.buttons.length > 0
-      ? {
-          inline_keyboard: content.buttons.map((row) =>
-            row.map((b) => ({ text: b.text, url: b.url })),
-          ),
-        }
-      : undefined;
+    rows.length > 0 ? { inline_keyboard: rows } : undefined;
   const aboveMedia = content.showCaptionAboveMedia
     ? { show_caption_above_media: true as const }
     : {};
+
+  const longFormat = options.longFormat ?? "none";
+  if (longFormat === "link_preview") {
+    return [
+      {
+        method: "sendMessage",
+        params: {
+          ...common,
+          text: content.text,
+          entities: content.entities,
+          link_preview_options: {
+            ...(content.linkPreview?.url ? { url: content.linkPreview.url } : {}),
+            prefer_large_media: true,
+            show_above_text: true,
+          },
+          ...(markup ? { reply_markup: markup } : {}),
+        },
+      },
+    ];
+  }
+  if (longFormat === "rich") {
+    const rich = toRichMessage(content, markup ? { inlineKeyboard: markup } : {});
+    return [
+      {
+        method: "sendRichMessage",
+        params: {
+          ...common,
+          rich_message: rich.richMessage,
+          ...(rich.replyMarkup ? { reply_markup: rich.replyMarkup } : {}),
+        },
+      },
+    ];
+  }
 
   const [single, ...rest] = content.media;
   if (!single) {

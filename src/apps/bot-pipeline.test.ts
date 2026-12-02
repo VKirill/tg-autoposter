@@ -71,10 +71,14 @@ function setup(kind: BotRecordView["kind"], failing?: MiddlewareFn<BotContext>) 
     calls.push({ method, payload: payload as Record<string, unknown> });
     return { ok: true, result: true } as never;
   });
-  createBotPipeline({ i18n, logger, redis, tenants, moduleComposers: [module] }).install(
-    bot,
-    record(kind),
-  );
+  createBotPipeline({
+    i18n,
+    logger,
+    redis,
+    tenants,
+    publicComposers: [composerMarker(order, "public")],
+    moduleComposers: [module],
+  }).install(bot, record(kind));
   return { bot, order, calls, lines };
 }
 
@@ -99,6 +103,7 @@ describe("bot pipeline", () => {
       "user",
       "onboarding",
       "pre-access",
+      "public",
       "access",
       "tenants",
       "module",
@@ -106,7 +111,7 @@ describe("bot pipeline", () => {
 
     const tenant = setup("token");
     await tenant.bot.handleUpdate(privateMessage("hi"));
-    expect(tenant.order).toEqual(["user", "pre-access", "access", "tenants", "module"]);
+    expect(tenant.order).toEqual(["user", "pre-access", "public", "access", "tenants", "module"]);
   });
 
   it("answers a DomainError with its localized message", async () => {

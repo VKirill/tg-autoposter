@@ -6,6 +6,9 @@ export const postErrors = {
   notFound: () => new DomainError("post_not_found", "posts-error-not-found"),
   forbidden: () => new DomainError("post_forbidden", "posts-error-forbidden"),
   contentInvalid: () => new DomainError("post_content_invalid", "posts-error-content-invalid"),
+  /** A rendered-content issue (e.g. the signature made the caption too long), shown with its text. */
+  renderIssue: (issue: { code: string; params: Readonly<Record<string, number>> }) =>
+    new DomainError("post_content_invalid", `posts-issue-${issue.code}`, { ...issue.params }),
   wrongStatus: (params: DomainErrorParams = {}) =>
     new DomainError("post_wrong_status", "posts-error-wrong-status", params),
 } as const;

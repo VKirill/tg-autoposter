@@ -12,6 +12,36 @@ export interface PostOptions {
   longFormat?: "none" | "link_preview" | "rich";
   /** Recurring series rule on a parent post; children always carry null. */
   repeat?: RepeatRule | null;
+  /** Apply the channel template (signature, buttons, reactions). Absent means true. */
+  templateEnabled?: boolean;
+}
+
+/** Options a new post starts with; `mergeDefaults` replaces only these values. */
+export const SYSTEM_DEFAULT_OPTIONS = {
+  pin: false,
+  unpinAfterMinutes: null,
+  deleteAfterMinutes: null,
+  silent: false,
+  protect: false,
+  templateEnabled: true,
+} as const;
+
+type DefaultKey = keyof typeof SYSTEM_DEFAULT_OPTIONS;
+const DEFAULT_KEYS = Object.keys(SYSTEM_DEFAULT_OPTIONS) as DefaultKey[];
+
+/**
+ * Applies channel defaults: a key is replaced only while it still holds the
+ * system default, so a choice the editor made explicitly survives.
+ */
+export function mergeDefaults(current: PostOptions, defaults: Partial<PostOptions>): PostOptions {
+  const merged: PostOptions = { ...current };
+  for (const key of DEFAULT_KEYS) {
+    if (!(key in defaults) || defaults[key] === undefined) continue;
+    const value = current[key] ?? SYSTEM_DEFAULT_OPTIONS[key];
+    if (value !== SYSTEM_DEFAULT_OPTIONS[key]) continue;
+    (merged as Record<DefaultKey, unknown>)[key] = defaults[key];
+  }
+  return merged;
 }
 
 const LONG_FORMATS = new Set(["none", "link_preview", "rich"]);
@@ -44,5 +74,6 @@ export function normalizeOptions(raw: unknown): PostOptions {
     options.longFormat = raw.longFormat as PostOptions["longFormat"];
   }
   if ("repeat" in raw) options.repeat = parseStoredRepeat(raw.repeat);
+  if (typeof raw.templateEnabled === "boolean") options.templateEnabled = raw.templateEnabled;
   return options;
 }

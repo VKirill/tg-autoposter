@@ -23,6 +23,8 @@ posts-issue-album_too_large = The album has more than { $limit } items: { $count
 posts-issue-album_mixed_documents = Documents and audio can only be grouped with the same type.
 posts-issue-album_unsupported_media = GIFs and voice messages can't be sent as an album.
 posts-issue-album_buttons_dropped = Albums can't have buttons; they will be dropped.
+posts-issue-link_preview_needs_single_photo = This format works only with one photo.
+posts-issue-preview_image_missing = The link-preview image is missing. Prepare it again.
 posts-error-not-found = Post not found.
 posts-error-forbidden = You can't access this post.
 posts-error-content-invalid = The content failed validation.
@@ -234,3 +236,12 @@ posts-batch-skip-in-past = /post{ $postNo }: time is in the past
 posts-batch-skip-invalid-options = /post{ $postNo }: invalid settings
 posts-batch-skip-not-found = /post{ $postNo }: not found
 posts-batch-skip-failed = /post{ $postNo }: error, try again
+
+## Templates in posts (Task 31)
+posts-options-template-on = 🎨 Template: on
+posts-options-template-off = 🎨 Template: off
+posts-render-warning-album-buttons-dropped = Buttons cannot be attached to an album — the post goes out without them.
+posts-render-failed = Could not build post /post{ $postNo } with the template.
+posts-fail-render_failed = the post does not fit the template
+posts-render-warning-rich-media-dropped = Rich messages cannot carry this media; it will be removed.
+posts-render-warning-rich-buttons-dropped = Rich messages cannot carry buttons; they will be dropped.

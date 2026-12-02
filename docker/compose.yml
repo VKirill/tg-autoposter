@@ -70,6 +70,8 @@ services:
 
   webhook-server:
     <<: *app
+    volumes:
+      - media-data:/data/media
     command: ["node", "dist/apps/webhook-server.js"]
     ports:
       - "127.0.0.1:${HTTP_HOST_PORT:-3460}:3000"
@@ -93,6 +95,8 @@ services:
 
   worker:
     <<: *app
+    volumes:
+      - media-data:/data/media
     command: ["node", "dist/apps/worker.js"]
     # The worker has no HTTP server; disable the image's HTTP healthcheck.
     healthcheck:
@@ -123,4 +127,5 @@ services:
 volumes:
   postgres-data:
   redis-data:
+  media-data:
   telegram-bot-api-data:

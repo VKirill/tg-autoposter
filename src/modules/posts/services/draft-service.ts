@@ -17,6 +17,8 @@ import { postEventRepository } from "../repositories/post-event-repository.js";
 import { postRepository } from "../repositories/post-repository.js";
 import type { NoteRow, PostRow } from "../schema.js";
 import type { EditService } from "./edit-service.js";
+import { mergeDefaults } from "../models/post-options.js";
+import { identityRenderHooks, type RenderHooksRef } from "./render-hooks.js";
 import { postErrors } from "./post-errors.js";
 
 export interface DraftServiceDeps {
@@ -26,6 +28,8 @@ export interface DraftServiceDeps {
   readonly logger: Logger;
   /** Edits a published post in Telegram (edit service, Task 23). */
   readonly editPublished?: EditService["editPublished"];
+  /** Channel defaults for a draft that gets its only channel (Task 31). */
+  readonly hooks?: RenderHooksRef;
 }
 
 export interface CreatedDraft {
@@ -66,6 +70,7 @@ export interface DraftService {
 export function createDraftService(deps: DraftServiceDeps): DraftService {
   const { db, channels } = deps;
   const log = deps.logger.child({ component: "draft-service" });
+  const hooks = () => deps.hooks?.current ?? identityRenderHooks;
 
   async function channelOf(tenant: TenantContext, channelId: string | null) {
     return channelId ? channels.getChannel(tenant, channelId) : null;
@@ -84,6 +89,17 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
       const issues = validate(content);
       // Read outside the transaction: the channels module uses its own connection.
       const targets = noteOnly ? [] : await channels.listChannelsWithPermission(tenant, "create");
+      const target = targets.length === 1 ? (targets[0] ?? null) : null;
+      const options = target
+        ? mergeDefaults(
+            {},
+            await hooks().defaultOptions({
+              tenantId: tenant.tenantId,
+              channelId: target.id,
+              profile: "regular",
+            }),
+          )
+        : {};
       const result = await db.transaction(async (tx) => {
         const noteNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "note");
         const note = await noteRepository.insertNote(tx, {
@@ -101,9 +117,9 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
           tenantId: tenant.tenantId,
           number: postNo,
           noteId: note.id,
-          channelId: targets.length === 1 ? (targets[0]?.id ?? null) : null,
+          channelId: target?.id ?? null,
           status: "draft",
-          options: {},
+          options,
           editorTelegramUserId: tenant.actorTelegramId,
         });
         await postEventRepository.insertEvent(tx, {

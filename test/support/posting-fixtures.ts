@@ -1,11 +1,20 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
 import { QueueEvents, type Job, type Queue } from "bullmq";
 import { asc, desc, eq } from "drizzle-orm";
 import type { Message, MessageEntity, Update, User } from "grammy/types";
 import type { Redis } from "ioredis";
 
-import { startWebhookServer, type WebhookServerApp } from "../../src/apps/webhook-server.js";
+import {
+  startWebhookServer,
+  type StartOptions,
+  type WebhookServerApp,
+} from "../../src/apps/webhook-server.js";
 import { startWorker, type WorkerApp } from "../../src/apps/worker.js";
 import type { Database } from "../../src/infrastructure/db/index.js";
+import { createI18n, LOCALES_DIR } from "../../src/infrastructure/i18n/index.js";
 import type { Logger } from "../../src/infrastructure/logger/index.js";
 import {
   QUEUE_NAMES,
@@ -14,6 +23,8 @@ import {
   createRedisConnection,
 } from "../../src/infrastructure/queue/index.js";
 import { channels, type ChannelRow } from "../../src/modules/channels/schema.js";
+import { toChannelView } from "../../src/modules/channels/services/channel-service.js";
+import { validate } from "../../src/modules/posts/models/post-content.js";
 import {
   notes,
   postEvents,
@@ -21,7 +32,18 @@ import {
   type NoteRow,
   type PostRow,
 } from "../../src/modules/posts/schema.js";
-import type { ManualClock } from "../../src/shared/index.js";
+import type {
+  HiddenContentValue,
+  PostDefaultsValue,
+  SignatureValue,
+  TemplateButtonRow,
+  TemplateProfile,
+} from "../../src/modules/templates/models/template-values.js";
+import { createInteractionStore } from "../../src/modules/templates/repositories/interaction-store.js";
+import { createTemplateStore } from "../../src/modules/templates/repositories/template-store.js";
+import { createInteractionService } from "../../src/modules/templates/services/interaction-service.js";
+import { createTemplateService } from "../../src/modules/templates/services/template-service.js";
+import { ok, type ManualClock, type Result, type TenantContext } from "../../src/shared/index.js";
 import { TEST_REDIS_URL, testConfig } from "../setup/services.js";
 import {
   connectTestChannel,
@@ -40,12 +62,16 @@ export interface PostingApp {
   readonly worker: WorkerApp;
   readonly publish: Queue;
   readonly lifecycle: Queue;
+  readonly media: Queue;
+  readonly integrations: Queue;
   readonly publishEvents: QueueEvents;
   readonly lifecycleEvents: QueueEvents;
+  readonly mediaEvents: QueueEvents;
+  readonly integrationsEvents: QueueEvents;
   close(): Promise<void>;
 }
 
-/** Starts both processes against the fake Bot API, with an empty `publish` and `post-lifecycle`. */
+/** Starts both processes against the fake Bot API, with empty job queues. */
 export async function startPostingApp(input: {
   fake: FakeBotApi;
   testDb: TestDatabase;
@@ -53,16 +79,19 @@ export async function startPostingApp(input: {
   clock: ManualClock;
   primary: FakeBot;
   adminId: number;
+  config?: NodeJS.ProcessEnv;
+  overrides?: StartOptions["overrides"];
 }): Promise<PostingApp> {
   const config = testConfig({
     DATABASE_URL: input.testDb.url,
     TELEGRAM_API_ROOT: input.fake.url,
     DEFAULT_LOCALE: "en",
-    PUBLIC_BASE_URL: "https://tg.test",
+    PUBLIC_BASE_URL: "https://tg.example.test",
     UPDATES_MODE: "webhook",
     HOSTED_MODE: "true",
     BOT_TOKEN: input.primary.token,
     ADMIN_TELEGRAM_IDS: String(input.adminId),
+    ...input.config,
   });
   const redis: Redis = createRedisConnection({
     url: TEST_REDIS_URL,
@@ -71,11 +100,19 @@ export async function startPostingApp(input: {
   });
   const publish = createQueue(QUEUE_NAMES.publish, redis);
   const lifecycle = createQueue(QUEUE_NAMES.postLifecycle, redis);
+  const media = createQueue(QUEUE_NAMES.media, redis);
+  const integrations = createQueue(QUEUE_NAMES.integrations, redis);
   // Jobs left by earlier test files point at dropped databases.
   await publish.obliterate({ force: true });
   await lifecycle.obliterate({ force: true });
+  await media.obliterate({ force: true });
+  await integrations.obliterate({ force: true });
 
-  const options = { exit: () => {}, clock: input.clock };
+  const options: StartOptions = {
+    exit: () => {},
+    clock: input.clock,
+    ...(input.overrides ? { overrides: input.overrides } : {}),
+  };
   const app = await startWebhookServer(config, input.logger, options);
   const worker = await startWorker(config, input.logger, options);
   const eventsConnection = createRedisConnection({
@@ -84,27 +121,43 @@ export async function startPostingApp(input: {
     role: "worker",
   });
   const publishEvents = new QueueEvents(QUEUE_NAMES.publish, { connection: eventsConnection });
-  await publishEvents.waitUntilReady();
   const lifecycleEvents = new QueueEvents(QUEUE_NAMES.postLifecycle, {
     connection: eventsConnection,
   });
-  await lifecycleEvents.waitUntilReady();
+  const mediaEvents = new QueueEvents(QUEUE_NAMES.media, { connection: eventsConnection });
+  const integrationsEvents = new QueueEvents(QUEUE_NAMES.integrations, {
+    connection: eventsConnection,
+  });
+  await Promise.all([
+    publishEvents.waitUntilReady(),
+    lifecycleEvents.waitUntilReady(),
+    mediaEvents.waitUntilReady(),
+    integrationsEvents.waitUntilReady(),
+  ]);
 
   return {
     app,
     worker,
     publish,
     lifecycle,
+    media,
+    integrations,
     publishEvents,
     lifecycleEvents,
+    mediaEvents,
+    integrationsEvents,
     async close() {
       await worker.lifecycle.shutdown("SIGTERM");
       await app.lifecycle.shutdown("SIGTERM");
       await publishEvents.close();
       await lifecycleEvents.close();
+      await mediaEvents.close();
+      await integrationsEvents.close();
       await closeRedis(eventsConnection);
       await publish.close();
       await lifecycle.close();
+      await media.close();
+      await integrations.close();
       await closeRedis(redis);
     },
   };
@@ -263,6 +316,28 @@ export const FULL_FORUM_RIGHTS: readonly BotRightName[] = [
   "can_invite_users",
 ];
 
+/** Template writes a test applies through the real template service. */
+export interface TemplateFixturePatch {
+  readonly signature?: SignatureValue | null;
+  readonly buttons?: readonly TemplateButtonRow[];
+  readonly reactions?: readonly string[];
+  readonly commentsButton?: boolean;
+  readonly defaults?: Partial<PostDefaultsValue> & { readonly templateEnabled?: boolean };
+}
+
+export interface TemplatesFixture {
+  setTemplate(
+    channelId: string,
+    profile: TemplateProfile,
+    patch: TemplateFixturePatch,
+  ): Promise<void>;
+  setHidden(postId: string, buttonText: string, content: HiddenContentValue): Promise<void>;
+  setQuiz(
+    postId: string,
+    quiz: { options: readonly string[]; correctIndex: number; explanation: string | null },
+  ): Promise<void>;
+}
+
 /** One tenant bot with one connected chat, both processes running, calls cleared. */
 export interface PostingFixture {
   readonly fake: FakeBotApi;
@@ -271,12 +346,19 @@ export interface PostingFixture {
   readonly env: ChannelTestEnv;
   readonly bot: FakeBot;
   readonly channel: ChannelRow;
+  readonly mediaDir: string;
+  readonly templates: TemplatesFixture;
   db(): Database;
   /** Sends content as `user` and returns the new draft post. */
   draftFrom(user: User, update: Update): Promise<PostRow>;
   /** Publishes now through the draft menu and the real `publish` job. */
   publishNow(user: User, post: PostRow): Promise<unknown>;
   close(): Promise<void>;
+}
+
+function writeResult<T, E>(result: Result<T, E>): T {
+  if (result.ok) return result.value;
+  throw new Error(`template fixture write failed: ${String(result.error)}`);
 }
 
 let nextFixtureChatId = -1_009_600_000_000;
@@ -288,10 +370,15 @@ export async function createPostingFixture(options: {
   adminId: number;
   channelKind?: "channel" | "forum" | "supergroup";
   title?: string;
+  username?: string;
+  discussionChatId?: number;
+  config?: NodeJS.ProcessEnv;
+  overrides?: StartOptions["overrides"];
 }): Promise<PostingFixture> {
   const kind = options.channelKind ?? "channel";
   const fake = await startFakeBotApi();
   const testDb = await createTestDatabase(options.logger);
+  const mediaDir = await mkdtemp(path.join(os.tmpdir(), "tgap-media-"));
   const primary = fake.addBot({ username: "primary_bot", canManageBots: true });
   const posting = await startPostingApp({
     fake,
@@ -300,6 +387,12 @@ export async function createPostingFixture(options: {
     clock: options.clock,
     primary,
     adminId: options.adminId,
+    config: {
+      MEDIA_DIR: mediaDir,
+      RICH_MESSAGES_ENABLED: "true",
+      ...options.config,
+    },
+    ...(options.overrides ? { overrides: options.overrides } : {}),
   });
   const env: ChannelTestEnv = { fake, app: posting.app, primary };
   const bot = await createTenantWithBot(env, options.owner, "tenant_bot");
@@ -311,10 +404,100 @@ export async function createPostingFixture(options: {
     title: options.title ?? "Main",
     rights: kind === "channel" ? FULL_CHANNEL_RIGHTS : FULL_FORUM_RIGHTS,
     from: options.owner,
+    ...(options.username ? { username: options.username } : {}),
+    ...(options.discussionChatId !== undefined ? { linkedChatId: options.discussionChatId } : {}),
   });
   const db = () => testDb.handle.db;
   const [channel] = await db().select().from(channels).where(eq(channels.telegramChatId, chatId));
   if (!channel) throw new Error(`channel ${chatId} not connected`);
+
+  const i18n = await createI18n({
+    localesDir: LOCALES_DIR,
+    defaultLocale: "en",
+    logger: options.logger,
+  });
+  const interactions = createInteractionService({
+    store: createInteractionStore(db()),
+    i18n,
+    logger: options.logger,
+  });
+  const templateService = createTemplateService({
+    store: createTemplateStore(db()),
+    posts: { validateContent: validate },
+    channels: {
+      async getChannel(tenant, channelId) {
+        const [row] = await db().select().from(channels).where(eq(channels.id, channelId));
+        return row && row.tenantId === tenant.tenantId ? toChannelView(row) : null;
+      },
+      requirePermission: () => Promise.resolve(ok("owner")),
+    },
+    directory: {
+      listTenantAdminIds: () => Promise.resolve([options.owner.id]),
+      getUserLocale: () => Promise.resolve("en"),
+    },
+    getBotApi: () => Promise.resolve(null),
+    rateLimiter: { acquire: () => Promise.resolve({ ok: true }) },
+    i18n,
+    defaultLocale: "en",
+    logger: options.logger,
+    extras: interactions.extras,
+  });
+
+  async function tenantOfChannel(channelId: string): Promise<TenantContext> {
+    const [row] = await db().select().from(channels).where(eq(channels.id, channelId));
+    if (!row) throw new Error(`channel ${channelId} not found`);
+    return {
+      tenantId: row.tenantId,
+      botId: row.botId,
+      actorTelegramId: options.owner.id,
+      role: "owner",
+    };
+  }
+
+  const templates: TemplatesFixture = {
+    async setTemplate(channelId, profile, patch) {
+      const tenant = await tenantOfChannel(channelId);
+      if (patch.signature !== undefined) {
+        const result =
+          patch.signature === null
+            ? await templateService.clearSignature(tenant, channelId, profile)
+            : await templateService.setSignature(tenant, channelId, profile, patch.signature);
+        writeResult(result);
+      }
+      if (patch.buttons !== undefined) {
+        const result =
+          patch.buttons.length === 0
+            ? await templateService.clearButtons(tenant, channelId, profile)
+            : await templateService.setButtons(tenant, channelId, profile, patch.buttons);
+        writeResult(result);
+      }
+      if (patch.reactions !== undefined) {
+        const result =
+          patch.reactions.length === 0
+            ? await templateService.clearReactions(tenant, channelId, profile)
+            : await templateService.setReactions(tenant, channelId, profile, patch.reactions);
+        writeResult(result);
+      }
+      if (patch.commentsButton !== undefined) {
+        const current = await templateService.getTemplate(tenant, channelId, profile);
+        if (current.commentsButton !== patch.commentsButton) {
+          writeResult(await templateService.toggleComments(tenant, channelId, profile));
+        }
+      }
+      if (patch.defaults !== undefined) {
+        writeResult(await templateService.setDefaults(tenant, channelId, profile, patch.defaults));
+      }
+    },
+    async setHidden(postId, buttonText, content) {
+      const post = await postById(db(), postId);
+      writeResult(await interactions.setHidden(post.tenantId, postId, buttonText, content));
+    },
+    async setQuiz(postId, quiz) {
+      const post = await postById(db(), postId);
+      writeResult(await interactions.setQuiz(post.tenantId, postId, quiz));
+    },
+  };
+
   fake.clearCalls();
 
   return {
@@ -324,6 +507,8 @@ export async function createPostingFixture(options: {
     env,
     bot,
     channel,
+    mediaDir,
+    templates,
     db,
     async draftFrom(_user, update) {
       const before = (await latestPost(db()))?.number ?? 0;
@@ -343,6 +528,7 @@ export async function createPostingFixture(options: {
       await posting.close();
       await fake.close();
       await testDb.drop();
+      await rm(mediaDir, { recursive: true, force: true });
     },
   };
 }

@@ -151,5 +151,7 @@ describe("redactUrl", () => {
     expect(redactUrl(`/webhook/42/${SECRET}?token=${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
     const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
     expect(redactUrl(`/webhook/${uuid}/${SECRET}?x=1`)).toBe(`/webhook/${uuid}/${REDACTED}`);
+    expect(redactUrl("/m/secret-token")).toBe(`/m/${REDACTED}`);
+    expect(redactUrl("/m/secret-token?download=1")).toBe(`/m/${REDACTED}`);
   });
 });

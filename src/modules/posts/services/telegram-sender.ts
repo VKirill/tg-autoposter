@@ -22,6 +22,10 @@ export async function executeSendStep(api: Api, chatId: number, step: SendStep):
       const params = { chat_id: chatId, ...step.params } as RawParams<"sendMessage">;
       return [(await api.raw.sendMessage(params)).message_id];
     }
+    case "sendRichMessage": {
+      const params = { chat_id: chatId, ...step.params } as RawParams<"sendRichMessage">;
+      return [(await api.raw.sendRichMessage(params)).message_id];
+    }
     case "sendMediaGroup": {
       const params = { chat_id: chatId, ...step.params } as RawParams<"sendMediaGroup">;
       return (await api.raw.sendMediaGroup(params)).map((message) => message.message_id);

@@ -181,6 +181,27 @@ describe("TELEGRAM_API_ROOT", () => {
   });
 });
 
+describe("long posts and media storage", () => {
+  it("defaults rich messages off and the media dir to /data/media", () => {
+    const config = parseConfig(validEnv);
+    expect(config.richMessagesEnabled).toBe(false);
+    expect(config.mediaDir).toBe("/data/media");
+  });
+
+  it("parses RICH_MESSAGES_ENABLED=true and rejects an unknown boolean", () => {
+    expect(parseConfig({ ...validEnv, RICH_MESSAGES_ENABLED: "true" }).richMessagesEnabled).toBe(
+      true,
+    );
+    const error = captureError({ ...validEnv, RICH_MESSAGES_ENABLED: "maybe" });
+    expect(error.issues.map((issue) => issue.key)).toContain("RICH_MESSAGES_ENABLED");
+  });
+
+  it("resolves a relative MEDIA_DIR to an absolute path", () => {
+    const config = parseConfig({ ...validEnv, MEDIA_DIR: ".data/media" });
+    expect(config.mediaDir).toBe(`${process.cwd()}/.data/media`);
+  });
+});
+
 describe("describeConfig", () => {
   it("contains only non-secret keys", () => {
     const summary = describeConfig(parseConfig(validEnv));
@@ -192,6 +213,8 @@ describe("describeConfig", () => {
       defaultLocale: "ru",
       defaultTimezone: "Europe/Moscow",
       telegramApiRoot: "https://api.telegram.org",
+      richMessagesEnabled: false,
+      mediaDir: "/data/media",
       hostedMode: false,
       updatesMode: "polling",
       adminCount: 0,

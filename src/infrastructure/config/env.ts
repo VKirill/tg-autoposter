@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { z } from "zod";
 
 import { isValidTimeZone } from "../../shared/index.js";
@@ -38,6 +40,8 @@ const envSchema = z.object({
     z.coerce.number().int().min(1).max(65535).default(3000),
   ),
   PUBLIC_BASE_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^https?$/ }).optional()),
+  RICH_MESSAGES_ENABLED: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
+  MEDIA_DIR: z.preprocess(emptyToUndefined, z.string().min(1).default("/data/media")),
   APP_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("dev")),
   SHUTDOWN_TIMEOUT_MS: z.preprocess(
     emptyToUndefined,
@@ -104,6 +108,10 @@ export interface AppConfig {
   readonly httpHost: string;
   readonly httpPort: number;
   readonly publicBaseUrl: string | undefined;
+  /** Offer rich messages as a long-post format (Bot API sendRichMessage). */
+  readonly richMessagesEnabled: boolean;
+  /** Absolute directory for link-preview images and processed media. */
+  readonly mediaDir: string;
   readonly appVersion: string;
   readonly shutdownTimeoutMs: number;
   /** Base64 key for secrets at rest (AES-256-GCM). Never logged. */
@@ -219,6 +227,8 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     httpHost: env.HTTP_HOST,
     httpPort: env.HTTP_PORT,
     publicBaseUrl: env.PUBLIC_BASE_URL,
+    richMessagesEnabled: env.RICH_MESSAGES_ENABLED,
+    mediaDir: path.resolve(env.MEDIA_DIR),
     appVersion: env.APP_VERSION,
     shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_MS,
     encryptionKey: env.ENCRYPTION_KEY,
@@ -254,6 +264,8 @@ export function describeConfig(config: AppConfig) {
     defaultLocale: config.defaultLocale,
     defaultTimezone: config.defaultTimezone,
     telegramApiRoot: config.telegramApiRoot,
+    richMessagesEnabled: config.richMessagesEnabled,
+    mediaDir: config.mediaDir,
     hostedMode: config.hostedMode,
     updatesMode: config.updatesMode,
     adminCount: config.adminTelegramIds.length,

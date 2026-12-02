@@ -1,9 +1,17 @@
 import type { FastifyInstance } from "fastify";
 
 import type { AppConfig } from "../infrastructure/config/index.js";
-import { createSecretBox, parseEncryptionKey } from "../infrastructure/crypto/index.js";
+import {
+  createSecretBox,
+  createSignedTokenCodec,
+  parseEncryptionKey,
+} from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
-import { createHttpServer, startHttpServer } from "../infrastructure/http/index.js";
+import {
+  createHttpServer,
+  registerRateLimit,
+  startHttpServer,
+} from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import type { Clock } from "../shared/index.js";
@@ -36,6 +44,12 @@ import {
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { createChannelsModule } from "../modules/channels/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
+import {
+  createTemplatesModule,
+  disabledAiShortener,
+  type AiShortener,
+} from "../modules/templates/index.js";
+import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createBotPipeline } from "./bot-pipeline.js";
 import { createTenantDirectory } from "./tenant-directory.js";
@@ -53,6 +67,8 @@ export interface StartOptions {
   readonly exit?: (code: number) => void;
   /** Fixed time for tests; defaults to the system clock. */
   readonly clock?: Clock;
+  /** Test-only dependency substitutions; production apps use the defaults. */
+  readonly overrides?: { readonly aiShortener?: AiShortener };
 }
 
 /** Where Telegram sends updates, resolved from the config. */
@@ -98,6 +114,10 @@ export async function startWebhookServer(
     lifecycle.register("redis", () => closeRedis(redis));
 
     const i18n = await loadI18n(config, logger);
+    const mediaPreviewCodec = createSignedTokenCodec(
+      parseEncryptionKey(config.encryptionKey),
+      "media-preview",
+    );
     const secretBox = createSecretBox({
       key: parseEncryptionKey(config.encryptionKey),
       ...(config.encryptionKeyPrevious
@@ -176,6 +196,17 @@ export async function startWebhookServer(
     lifecycle.register(`queue:${QUEUE_NAMES.publish}`, () => publishQueue.close());
     const postLifecycleQueue = createQueue(QUEUE_NAMES.postLifecycle, redis);
     lifecycle.register(`queue:${QUEUE_NAMES.postLifecycle}`, () => postLifecycleQueue.close());
+    const mediaQueue = createQueue(QUEUE_NAMES.media, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.media}`, () => mediaQueue.close());
+    const integrationsQueue = createQueue(QUEUE_NAMES.integrations, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.integrations}`, () => integrationsQueue.close());
+    const audienceQueue = createQueue(QUEUE_NAMES.audience, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.audience}`, () => audienceQueue.close());
+    const rateLimiter = createBotRateLimiter({
+      redis,
+      botRatePerSecond: config.botSendRatePerSecond,
+      logger,
+    });
     const posts = createPostsModule({
       db: database.db,
       redis,
@@ -185,14 +216,54 @@ export async function startWebhookServer(
       channels: channels.api,
       tenantDirectory,
       getBotApi,
-      rateLimiter: createBotRateLimiter({
-        redis,
-        botRatePerSecond: config.botSendRatePerSecond,
-        logger,
-      }),
+      rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
+    const templates = createTemplatesModule({
+      db: database.db,
+      logger,
+      i18n,
+      defaultLocale: config.defaultLocale,
+      posts: posts.api,
+      channels: channels.api,
+      tenantDirectory,
+      getBotApi,
+      rateLimiter,
+      postLifecycleQueue,
+      mediaQueue,
+      integrationsQueue,
+      publicBaseUrl: config.publicBaseUrl,
+      mediaDir: config.mediaDir,
+      richMessagesEnabled: config.richMessagesEnabled,
+      mediaPreviewCodec,
+      aiShortener: options.overrides?.aiShortener ?? disabledAiShortener,
+      apiRoot: config.telegramApiRoot,
+      registerChannelCardSection: channels.registerChannelCardSection,
+    });
+    posts.registerRenderHooks(templates.renderHooks);
     menuRegistry.add(posts.menuSections);
+
+    // Rights warnings reach tenant admins through the channels notifier.
+    const audienceNotifier: AudienceNotifier = {
+      async notifyChannelManagers(tenantId, channelId, messageKey, params) {
+        const channel = await channels.api.getChannel({ tenantId }, channelId);
+        if (!channel) return;
+        await channels.api.notifyTenantAdmins(tenantId, channel.botId, messageKey, params);
+      },
+    };
+    const audience = createAudienceModule({
+      db: database.db,
+      redis,
+      queues: { audience: audienceQueue },
+      channels: channels.api,
+      posts: posts.api,
+      i18n,
+      logger,
+      notifier: audienceNotifier,
+      botApi: getBotApi,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    channels.registerChannelCardSection(audience.cardSection);
 
     // Module composers in index.md order: channels first, posts last.
     const pipeline = createBotPipeline({
@@ -200,7 +271,8 @@ export async function startWebhookServer(
       logger,
       redis,
       tenants,
-      moduleComposers: [channels.composer, posts.composer],
+      publicComposers: [templates.publicComposer],
+      moduleComposers: [channels.composer, templates.composer, audience.composer, posts.composer],
     });
     registry.setInstaller(pipeline.install);
 
@@ -218,6 +290,8 @@ export async function startWebhookServer(
       ],
     });
     lifecycle.register("http", () => server.close());
+    await registerRateLimit(server, { redis });
+    templates.registerRoutes(server);
     if (updates.mode === "webhook") {
       registerWebhookRoute(server, {
         registry,

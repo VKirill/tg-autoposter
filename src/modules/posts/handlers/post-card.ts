@@ -105,23 +105,42 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
 /** Shows the card of post `number` in the pressed message (or a new one). */
 export async function renderPostCard(
   ctx: BotContext,
-  queries: Pick<PostHandlerDeps["queries"], "getCard">,
+  deps: Pick<PostHandlerDeps, "queries" | "hooks">,
   tenant: TenantContext,
   number: number,
 ): Promise<void> {
-  const card = await queries.getCard(tenant, number);
+  const card = await deps.queries.getCard(tenant, number);
   if (!card) {
     await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
     return;
   }
-  await showMenu(ctx, cardText(ctx, card), cardKeyboard(ctx, card));
+  const extra = deps.hooks
+    ? await deps.hooks.current.cardLines({
+        tenantId: tenant.tenantId,
+        postId: card.post.id,
+        locale: ctx.locale,
+      })
+    : [];
+  const menuRows = deps.hooks
+    ? await deps.hooks.current.menuRows({
+        tenantId: tenant.tenantId,
+        postId: card.post.id,
+        postNumber: card.post.number,
+        status: card.post.status,
+        locale: ctx.locale,
+      })
+    : [];
+  const text = [cardText(ctx, card), ...extra].join("\n");
+  const keyboard = cardKeyboard(ctx, card);
+  await showMenu(ctx, text, {
+    inline_keyboard: [...keyboard.inline_keyboard, ...menuRows],
+  });
 }
 
 /** `/post<N>`, the post card, cancel, `/newpost` and `/newdraft`. */
 export function registerPostCard(composer: Composer<BotContext>, deps: PostHandlerDeps): void {
-  const { queries } = deps;
   const renderCard = (ctx: BotContext, tenant: TenantContext, number: number) =>
-    renderPostCard(ctx, queries, tenant, number);
+    renderPostCard(ctx, deps, tenant, number);
 
   const privateChats = composer.chatType("private");
   privateChats.hears(POST_COMMAND, async (ctx) => {
@@ -166,7 +185,7 @@ export function registerPostCard(composer: Composer<BotContext>, deps: PostHandl
         });
         return;
       case "cxok": {
-        const card = await queries.getCard(tenant, number);
+        const card = await deps.queries.getCard(tenant, number);
         if (!card) {
           await ctx.answerCallbackQuery({ text: ctx.t("posts-error-not-found"), show_alert: true });
           return;

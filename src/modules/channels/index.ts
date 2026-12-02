@@ -15,6 +15,7 @@ import { createTopicService, type TopicService } from "./services/topic-service.
 import { createTeamService, type TeamService } from "./services/team-service.js";
 import type { BotApiProvider, TenantDirectory } from "./types.js";
 
+import { createChannelCardSections, type ChannelCardSection } from "./handlers/card-sections.js";
 export {
   CHANNEL_KINDS,
   DEACTIVATION_REASONS,
@@ -41,6 +42,8 @@ export type { BotApiProvider, BotHandle, ChannelView, TenantDirectory } from "./
 export type { TopicView } from "./services/topic-service.js";
 
 /** Public channels API used by later modules (posts, media, audience, analytics). */
+export type { ChannelCardSection } from "./handlers/card-sections.js";
+
 export interface ChannelsApi {
   readonly requireRights: ChannelService["requireRights"];
   readonly refreshRights: ChannelService["refreshRights"];
@@ -74,6 +77,8 @@ export interface ChannelsModuleDeps {
 
 export interface ChannelsModule {
   readonly api: ChannelsApi;
+  /** Adds a button to the channel card (templates, audience, integrations). */
+  registerChannelCardSection(section: ChannelCardSection): void;
   readonly composer: Composer<BotContext>;
   readonly menuSections: readonly MenuSection[];
   readonly jobs: readonly JobRegistration[];
@@ -107,7 +112,9 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
   });
   service.registerAdderCheck(team.adderCheck);
   const topics = createTopicService({ db: deps.db, logger });
+  const cardSections = createChannelCardSections();
   const composer = createChannelsComposer({
+    cardSections,
     service,
     team,
     topics,
@@ -168,6 +175,7 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
       listTopics: topics.listTopics,
       removeTopic: topics.removeTopic,
     },
+    registerChannelCardSection: (section) => cardSections.register(section),
     composer,
     menuSections,
     jobs: [rightsCheck.registration],

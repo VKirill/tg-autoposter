@@ -54,6 +54,7 @@ function editPayload(content: PostContentJson) {
     const { text, entities, link_preview_options, reply_markup } = step.params;
     return { kind: "text" as const, text, entities, link_preview_options, reply_markup };
   }
+  if (step.method === "sendRichMessage") throw new Error("rich messages cannot be edited");
   if (step.method === "sendMediaGroup") {
     const first = step.params.media[0];
     return {

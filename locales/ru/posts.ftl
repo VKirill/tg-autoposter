@@ -23,6 +23,8 @@ posts-issue-album_too_large = В альбоме больше { $limit } файл
 posts-issue-album_mixed_documents = Документы и аудио можно группировать только с файлами того же типа.
 posts-issue-album_unsupported_media = GIF и голосовые нельзя отправить альбомом.
 posts-issue-album_buttons_dropped = У альбомов не бывает кнопок, кнопки не будут показаны.
+posts-issue-link_preview_needs_single_photo = Этот формат работает только с одной картинкой.
+posts-issue-preview_image_missing = Картинка для предпросмотра пропала. Подготовьте её заново.
 posts-error-not-found = Пост не найден.
 posts-error-forbidden = Нет доступа к этому посту.
 posts-error-content-invalid = Содержимое не прошло проверку.
@@ -234,3 +236,12 @@ posts-batch-skip-in-past = /post{ $postNo }: время уже прошло
 posts-batch-skip-invalid-options = /post{ $postNo }: недопустимые настройки
 posts-batch-skip-not-found = /post{ $postNo }: не найден
 posts-batch-skip-failed = /post{ $postNo }: ошибка, попробуйте ещё раз
+
+## Templates in posts (Task 31)
+posts-options-template-on = 🎨 Шаблон: да
+posts-options-template-off = 🎨 Шаблон: нет
+posts-render-warning-album-buttons-dropped = Кнопки нельзя прикрепить к альбому — пост выйдет без кнопок.
+posts-render-failed = Не удалось собрать пост /post{ $postNo } по шаблону.
+posts-fail-render_failed = пост не собирается по шаблону
+posts-render-warning-rich-media-dropped = В расширенном сообщении это медиа не поддерживается и будет убрано.
+posts-render-warning-rich-buttons-dropped = В расширенном сообщении кнопки не поддерживаются и будут убраны.

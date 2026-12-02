@@ -24,6 +24,8 @@ export interface BotPipelineDeps {
     TenantsModule,
     "userMiddleware" | "onboardingComposer" | "preAccessComposer" | "accessMiddleware" | "composer"
   >;
+  /** Public subscriber callbacks; after pre-access handlers, before the tenant gate. */
+  readonly publicComposers: readonly Composer<BotContext>[];
   /** Feature module composers in the documented order (index.md, Modules). */
   readonly moduleComposers: readonly Composer<BotContext>[];
 }
@@ -99,6 +101,7 @@ export function createBotPipeline(deps: BotPipelineDeps): { install: BotInstalle
     bot.use(tenants.userMiddleware);
     if (record.kind === "primary") bot.use(tenants.onboardingComposer);
     bot.use(tenants.preAccessComposer);
+    for (const composer of deps.publicComposers) bot.use(composer);
     bot.use(tenants.accessMiddleware);
     bot.use(
       conversations<BotContext, BotConversationContext>({

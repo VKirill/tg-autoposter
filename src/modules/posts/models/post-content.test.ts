@@ -31,8 +31,8 @@ function media(type: MediaType, id: string = type): MediaItem {
   return { type, fileId: `file-${id}`, fileUniqueId: `uniq-${id}` };
 }
 
-function codes(c: PostContentJson): string[] {
-  return validate(c).map((issue) => issue.code);
+function codes(c: PostContentJson, options?: Parameters<typeof validate>[1]): string[] {
+  return validate(c, options).map((issue) => issue.code);
 }
 
 function built(m: IncomingMessageLike): PostContentJson {
@@ -243,5 +243,88 @@ describe("toSendPlan", () => {
 
   it("throws on blocking issues", () => {
     expect(() => toSendPlan(content({ text: "" }), {})).toThrow("content has blocking issues");
+  });
+});
+
+describe("long-format validation", () => {
+  const longText = "x".repeat(1100);
+
+  it("none keeps the caption rule", () => {
+    expect(codes(content({ text: longText, media: [media("photo")] }))).toEqual([
+      "caption_too_long",
+    ]);
+  });
+
+  it("link_preview allows a long text only with exactly one photo", () => {
+    expect(
+      codes(content({ text: longText, media: [media("photo")] }), { longFormat: "link_preview" }),
+    ).toEqual([]);
+    expect(
+      codes(content({ text: longText, media: [media("video")] }), { longFormat: "link_preview" }),
+    ).toEqual(["link_preview_needs_single_photo"]);
+    expect(
+      codes(content({ text: longText, media: [media("photo", "a"), media("photo", "b")] }), {
+        longFormat: "link_preview",
+      }),
+    ).toEqual(["link_preview_needs_single_photo"]);
+    expect(
+      codes(content({ text: "x".repeat(4097), media: [media("photo")] }), {
+        longFormat: "link_preview",
+      }),
+    ).toEqual(["text_too_long"]);
+  });
+
+  it("rich uses the product text cap instead of the caption cap", () => {
+    expect(
+      codes(content({ text: longText, media: [media("photo")] }), { longFormat: "rich" }),
+    ).toEqual([]);
+    expect(
+      codes(content({ text: "x".repeat(16385), media: [media("photo")] }), { longFormat: "rich" }),
+    ).toEqual(["text_too_long"]);
+  });
+});
+
+describe("long-format send plans", () => {
+  const longText = "x".repeat(1100);
+
+  it("builds one sendMessage with the large above-text preview", () => {
+    const plan = toSendPlan(
+      content({
+        text: longText,
+        media: [media("photo")],
+        linkPreview: { url: "https://example.test/m/token" },
+      }),
+      { longFormat: "link_preview" },
+    );
+    expect(plan).toEqual([
+      {
+        method: "sendMessage",
+        params: {
+          text: longText,
+          entities: [],
+          link_preview_options: {
+            url: "https://example.test/m/token",
+            prefer_large_media: true,
+            show_above_text: true,
+          },
+        },
+      },
+    ]);
+  });
+
+  it("builds one sendRichMessage for the rich format", () => {
+    const plan = toSendPlan(content({ text: longText, media: [media("photo")] }), {
+      longFormat: "rich",
+    });
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.method).toBe("sendRichMessage");
+    expect(plan[0]?.params).toMatchObject({
+      rich_message: {
+        blocks: [
+          { type: "photo", photo: { type: "photo", media: "file-photo" } },
+          { type: "paragraph", text: longText },
+        ],
+      },
+    });
   });
 });

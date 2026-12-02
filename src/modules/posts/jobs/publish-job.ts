@@ -27,6 +27,11 @@ import { postEventRepository } from "../repositories/post-event-repository.js";
 import { postRepository, type PostPatch } from "../repositories/post-repository.js";
 import type { PostEventDetails, PostRow } from "../schema.js";
 import type { PostFollowUps } from "../services/follow-ups.js";
+import {
+  identityRenderHooks,
+  renderInputFor,
+  type RenderHooksRef,
+} from "../services/render-hooks.js";
 import { messageLink, type PostNotifier } from "../services/post-notifier.js";
 import { PUBLISH_JOB, type PublishJobData } from "../services/schedule-service.js";
 import { SendPlanError, executeSendPlan } from "../services/telegram-sender.js";
@@ -47,6 +52,8 @@ export interface PublishJobDeps {
   readonly followUps: PostFollowUps;
   readonly logger: Logger;
   readonly clock: Clock;
+  /** Template rendering (Task 31); identity when absent. */
+  readonly hooks?: RenderHooksRef;
 }
 
 /** A job that finds `publish_at` this far ahead lost a race with a reschedule. */
@@ -96,6 +103,7 @@ const unknownButtons =
  */
 export function createPublishProcessor(deps: PublishJobDeps) {
   const { db, channels, clock } = deps;
+  const hooks = () => deps.hooks?.current ?? identityRenderHooks;
 
   /** Moves a locked post to `to` when the transition is allowed; returns the new row. */
   async function transition(
@@ -272,8 +280,21 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       const channel = rights.value;
       log = childLogger(log, { botId: channel.botId });
       const content: PostContentJson | null = first.content;
-      if (!content || hasBlockingIssues(validate(content))) {
+      if (
+        !content ||
+        hasBlockingIssues(validate(content, { longFormat: post.options.longFormat ?? "none" }))
+      ) {
         return fail(post, channel, "content_invalid");
+      }
+      const rendered = await hooks().render(
+        renderInputFor(post, channel.botId, content, "publish"),
+      );
+      if (!rendered.ok) {
+        log.warn(
+          { issues: rendered.error.map((issue) => issue.code) },
+          "post render failed before publishing",
+        );
+        return fail(post, channel, "render_failed");
       }
 
       const decision = await deps.rateLimiter.acquire(
@@ -305,7 +326,9 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         messageIds = await executeSendPlan(
           handle.api,
           channel.telegramChatId,
-          toSendPlan(content, post.options),
+          toSendPlan(rendered.value.content, post.options, {
+            inlineKeyboard: rendered.value.keyboard,
+          }),
         );
       } catch (error) {
         const sent = error instanceof SendPlanError ? error.sentMessageIds : [];
@@ -369,6 +392,21 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         "post published",
       );
       const row = published ?? claimed;
+      try {
+        await hooks().afterPublish({
+          tenantId: row.tenantId,
+          botId: channel.botId,
+          channelId: channel.id,
+          postId: row.id,
+          postNumber: row.number,
+          kind: row.kind,
+          chatId: channel.telegramChatId,
+          messageIds,
+        });
+      } catch (error) {
+        // Comments button or reaction counters missing; the post itself is out.
+        log.error({ err: error }, "after-publish hook failed");
+      }
       try {
         await deps.followUps.afterPublish(row);
       } catch (error) {

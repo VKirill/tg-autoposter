@@ -53,13 +53,17 @@ export const REDACT_PATHS = [
 
 const QUERY_PATTERN = /\?.*$/s;
 const WEBHOOK_SECRET_PATTERN = /^(\/webhook\/[^/]+\/)[^/?#]+/;
+const MEDIA_TOKEN_PATTERN = /^(\/m\/)[^/?#]+/;
 
 /**
- * Removes the query string and the webhook secret path segment from a URL path,
- * so request logs never carry secrets.
+ * Removes the query string and secret path segments (webhook secrets, media
+ * preview tokens) from a URL path, so request logs never carry secrets.
  */
 export function redactUrl(url: string): string {
-  return url.replace(QUERY_PATTERN, "").replace(WEBHOOK_SECRET_PATTERN, `$1${REDACTED}`);
+  return url
+    .replace(QUERY_PATTERN, "")
+    .replace(WEBHOOK_SECRET_PATTERN, `$1${REDACTED}`)
+    .replace(MEDIA_TOKEN_PATTERN, `$1${REDACTED}`);
 }
 
 /**

@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { Redis } from "ioredis";
 
 import { parseConfig, type AppConfig } from "../../src/infrastructure/config/index.js";
+import { createDatabase, runMigrations } from "../../src/infrastructure/db/index.js";
 import { createLogger, type Logger } from "../../src/infrastructure/logger/index.js";
 
 /**
@@ -34,6 +35,15 @@ export default async function checkServices(): Promise<void> {
     );
   } finally {
     await sql.end({ timeout: 1 });
+  }
+
+  // Tests on the shared database (health, shutdown) need the tables too.
+  const silent = createLogger({ level: "silent", version: "test" });
+  const shared = createDatabase({ url: TEST_DATABASE_URL, logger: silent, maxConnections: 1 });
+  try {
+    await runMigrations(shared.db, silent);
+  } finally {
+    await shared.close();
   }
 
   const redis = new Redis(TEST_REDIS_URL, {

@@ -47,6 +47,8 @@ App services read `../.env` (relative to `docker/`; override with `APP_ENV_FILE`
 
 The Angie site keeps `/webhook/` requests out of the access log because their paths carry per-bot secrets. After editing the site, validate with `sudo angie -t` before `sudo systemctl reload angie`.
 
+Staging runs without `BOT_TOKEN` until the production split (Task 59): the webhook server logs WARN `primary bot disabled: BOT_TOKEN not set`, serves `/healthz` and `/readyz`, and runs no bots.
+
 To restore a lost `.env`, write the value of `TG_AUTOPOSTER_STAGING_ENV` to `/home/ubuntu/apps/tools/tg-autoposter/.env` with mode 600. Never print it.
 
 ## CI/CD Pipeline

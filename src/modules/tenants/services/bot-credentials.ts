@@ -1,0 +1,72 @@
+import type { BotFullInfo } from "grammy/types";
+
+import {
+  SecretBoxError,
+  verifyWebhookSecret,
+  type SecretBox,
+} from "../../../infrastructure/crypto/index.js";
+import type { Database } from "../../../infrastructure/db/index.js";
+import type { Logger } from "../../../infrastructure/logger/index.js";
+import type {
+  BotCredentialsProvider,
+  WebhookSecretVerifier,
+} from "../../../infrastructure/telegram/index.js";
+import { botRepository } from "../repositories/bot-repository.js";
+import type { BotRow } from "../schema.js";
+
+/** Bots that may run: active ones and ones with a transient error. */
+function isRunnable(row: BotRow): boolean {
+  return row.status === "active" || row.status === "error";
+}
+
+/** Feeds the bot registry with decrypted tokens. Tokens never reach the logs. */
+export function createBotCredentialsProvider(deps: {
+  readonly db: Database;
+  readonly secretBox: SecretBox;
+  readonly logger: Logger;
+}): BotCredentialsProvider {
+  const log = deps.logger.child({ component: "bot-credentials" });
+  return {
+    async load(botId) {
+      const row = await botRepository.findById(deps.db, botId);
+      if (!row || !isRunnable(row)) return null;
+      let token: string;
+      try {
+        token = deps.secretBox.decrypt(row.encryptedToken);
+      } catch (error) {
+        if (error instanceof SecretBoxError) {
+          log.error(
+            { botId, tenantId: row.tenantId, code: error.code },
+            "bot token decrypt failed",
+          );
+          return null;
+        }
+        throw error;
+      }
+      return {
+        token,
+        botInfo: row.botInfo as BotFullInfo,
+        record: {
+          id: row.id,
+          tenantId: row.tenantId,
+          telegramBotId: row.telegramBotId,
+          username: row.username,
+          kind: row.kind,
+        },
+      };
+    },
+  };
+}
+
+/** Checks the secret in `/webhook/<botId>/<secret>` against the stored hash. */
+export function createWebhookSecretVerifier(deps: {
+  readonly db: Database;
+}): WebhookSecretVerifier {
+  return {
+    async verify(botId, secret) {
+      const row = await botRepository.findById(deps.db, botId);
+      if (!row || !isRunnable(row) || !row.webhookSecretHash) return false;
+      return verifyWebhookSecret(secret, row.webhookSecretHash);
+    },
+  };
+}

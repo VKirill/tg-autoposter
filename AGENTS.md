@@ -9,7 +9,7 @@ TG Autoposter is a public, multi-tenant Telegram autoposting service: each user 
 ## Tech Stack
 
 - **Programming language:** TypeScript on Node.js 24, pnpm 11
-- **HTTP:** Fastify (health endpoints now; tenant bot webhooks next)
+- **HTTP:** Fastify (health endpoints and per-bot webhooks `POST /webhook/:botId/:secret`)
 - **Bot framework:** grammY 1.48 with auto-retry, conversations, menu (per-bot webhooks or long polling)
 - **Localization:** Fluent (`@fluent/bundle`), ru and en
 - **Database:** PostgreSQL 17 with Drizzle ORM (postgres-js driver, drizzle-kit migrations)
@@ -25,8 +25,9 @@ Foundation milestone: scaffold, data layer, queues, health checks, tests, CI and
 tg-autoposter/
 ├── src/
 │   ├── apps/                   # Composition roots (process entry points)
-│   │   ├── webhook-server.ts   # Postgres + Redis + Fastify with /healthz and /readyz
-│   │   ├── worker.ts           # BullMQ workers (system queue for now)
+│   │   ├── webhook-server.ts   # Health, webhooks or polling for all active bots, primary bot bootstrap
+│   │   ├── bot-pipeline.ts     # Per-bot middleware order and error boundary
+│   │   ├── worker.ts           # BullMQ workers: system, maintenance (hourly webhook-health)
 │   │   ├── migrate.ts          # One-shot migration runner
 │   │   ├── bootstrap.ts        # Config + process logger, main-module check
 │   │   └── lifecycle.ts        # Graceful shutdown: reverse-order close hooks with timeout
@@ -40,7 +41,8 @@ tg-autoposter/
 │   │   ├── telegram/           # Api factory, bot registry, webhook route, polling, menus, pending input
 │   │   └── http/               # Fastify server, error handler (DomainError → 4xx), health routes
 │   ├── shared/                 # Result, DomainError, TenantContext, clock, time zones, withTimeout
-│   └── modules/                # Feature modules (empty; see README.md inside)
+│   └── modules/
+│       └── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
 ├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
 │   └── support/                # Fake Bot API server, update builders, bot harness

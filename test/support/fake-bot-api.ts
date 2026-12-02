@@ -72,6 +72,8 @@ export interface FakeBotApi {
   ): void;
   webhookOf(botId: number): WebhookState | undefined;
   enqueueUpdate(botId: number, update: Update): void;
+  /** Makes an incoming message (e.g. a user's text) deletable by `deleteMessage`. */
+  rememberMessage(chatId: number, messageId: number): void;
   deliverWebhook(botId: number, update: Update, options: { baseUrl: string }): Promise<Response>;
   calls(filter?: { method?: string; botId?: number }): readonly FakeCall[];
   clearCalls(): void;
@@ -540,6 +542,11 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     webhookOf: (botId) => bots.get(botId)?.webhook,
     enqueueUpdate(botId, update) {
       state(botId).updates.push(update);
+    },
+    rememberMessage(chatId, messageId) {
+      const sent = sentMessages.get(chatId) ?? new Set<number>();
+      sent.add(messageId);
+      sentMessages.set(chatId, sent);
     },
     async deliverWebhook(botId, update, options) {
       const webhook = state(botId).webhook;

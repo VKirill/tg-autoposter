@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ConfigError, describeConfig, parseConfig } from "./env.js";
 
 const SECRET = "Sup3rS3cretPassw0rd";
+/** Fake token for tests only. */
+const BOT_TOKEN = "1000001:AAEhBOweik6ad9r_QXMENQjcrGbqCr4Kxyz";
 
 const validEnv = {
   NODE_ENV: "production",
@@ -34,7 +36,12 @@ describe("parseConfig", () => {
       shutdownTimeoutMs: 10_000,
       publicBaseUrl: undefined,
     });
-    expect(config.unsetOptionalKeys).toEqual(["PUBLIC_BASE_URL", "ENCRYPTION_KEY_PREVIOUS"]);
+    expect(config.unsetOptionalKeys).toEqual([
+      "PUBLIC_BASE_URL",
+      "ENCRYPTION_KEY_PREVIOUS",
+      "BOT_TOKEN",
+      "ADMIN_TELEGRAM_IDS",
+    ]);
   });
 
   it("returns a frozen object", () => {
@@ -57,6 +64,8 @@ describe("parseConfig", () => {
       APP_VERSION: "abc123",
       PUBLIC_BASE_URL: "https://tg.example.com",
       ENCRYPTION_KEY_PREVIOUS: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+      BOT_TOKEN: BOT_TOKEN,
+      ADMIN_TELEGRAM_IDS: "1",
     });
     expect(config.httpPort).toBe(8080);
     expect(config.shutdownTimeoutMs).toBe(2500);
@@ -183,7 +192,78 @@ describe("describeConfig", () => {
       defaultLocale: "ru",
       defaultTimezone: "Europe/Moscow",
       telegramApiRoot: "https://api.telegram.org",
+      hostedMode: false,
+      updatesMode: "polling",
+      adminCount: 0,
+      primaryBotConfigured: false,
     });
     expect(JSON.stringify(summary)).not.toContain(SECRET);
+  });
+
+  it("never contains the bot token", () => {
+    const summary = describeConfig(parseConfig({ ...validEnv, BOT_TOKEN }));
+    expect(summary.primaryBotConfigured).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain(BOT_TOKEN);
+  });
+});
+
+describe("primary bot settings", () => {
+  const webhookEnv = { ...validEnv, PUBLIC_BASE_URL: "https://tg.example.com" };
+
+  it("parses and deduplicates ADMIN_TELEGRAM_IDS", () => {
+    expect(
+      parseConfig({ ...validEnv, ADMIN_TELEGRAM_IDS: " 1, 22 ,333" }).adminTelegramIds,
+    ).toEqual([1, 22, 333]);
+    expect(parseConfig({ ...validEnv, ADMIN_TELEGRAM_IDS: "5,5" }).adminTelegramIds).toEqual([5]);
+    expect(captureError({ ...validEnv, ADMIN_TELEGRAM_IDS: "1;2" }).issues[0]).toEqual({
+      key: "ADMIN_TELEGRAM_IDS",
+      reason: "must be comma-separated numeric Telegram user ids",
+    });
+  });
+
+  it("rejects an invalid BOT_TOKEN without echoing it", () => {
+    const bad = "12345:short-secret-value";
+    const error = captureError({ ...validEnv, BOT_TOKEN: bad });
+    expect(error.issues).toEqual([
+      { key: "BOT_TOKEN", reason: "must look like <bot id>:<secret> from @BotFather" },
+    ]);
+    expect(error.message).not.toContain(bad);
+  });
+
+  it("resolves UPDATES_MODE=auto from PUBLIC_BASE_URL", () => {
+    expect(parseConfig(validEnv).updatesMode).toBe("polling");
+    expect(parseConfig(webhookEnv).updatesMode).toBe("webhook");
+    expect(parseConfig({ ...webhookEnv, UPDATES_MODE: "polling" }).updatesMode).toBe("polling");
+  });
+
+  it("requires PUBLIC_BASE_URL in webhook mode", () => {
+    expect(captureError({ ...validEnv, UPDATES_MODE: "webhook" }).issues).toEqual([
+      { key: "UPDATES_MODE", reason: "webhook mode requires PUBLIC_BASE_URL" },
+    ]);
+  });
+
+  it("requires webhooks and BOT_TOKEN in hosted mode", () => {
+    expect(captureError({ ...validEnv, HOSTED_MODE: "true", BOT_TOKEN }).issues).toEqual([
+      { key: "HOSTED_MODE", reason: "hosted mode requires webhook updates (set PUBLIC_BASE_URL)" },
+    ]);
+    expect(captureError({ ...webhookEnv, HOSTED_MODE: "true" }).issues).toEqual([
+      { key: "BOT_TOKEN", reason: "is required when HOSTED_MODE=true" },
+    ]);
+    const hosted = parseConfig({ ...webhookEnv, HOSTED_MODE: "true", BOT_TOKEN });
+    expect(hosted).toMatchObject({ hostedMode: true, updatesMode: "webhook" });
+  });
+
+  it("requires https webhooks unless a custom Bot API server is used", () => {
+    const httpEnv = { ...validEnv, PUBLIC_BASE_URL: "http://tg.example.com" };
+    expect(captureError(httpEnv).issues).toEqual([
+      { key: "PUBLIC_BASE_URL", reason: "must use https for Telegram webhooks" },
+    ]);
+    expect(
+      parseConfig({ ...httpEnv, TELEGRAM_API_ROOT: "http://telegram-bot-api:8081" }).updatesMode,
+    ).toBe("webhook");
+  });
+
+  it("defaults SOURCE_CODE_URL to the public repository", () => {
+    expect(parseConfig(validEnv).sourceCodeUrl).toBe("https://github.com/VKirill/tg-autoposter");
   });
 });

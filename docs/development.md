@@ -16,33 +16,38 @@
 
 Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty values count as unset. On error the process exits and lists invalid keys with reasons, never values.
 
-| Variable                   | Required | Default                                  | Purpose                                                                                     |
-| -------------------------- | -------- | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                 | no       | `development`                            | `development`, `test` or `production`                                                       |
-| `LOG_LEVEL`                | no       | `debug` in development, `info` otherwise | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                |
-| `DATABASE_URL`             | yes      | —                                        | `postgres://` connection URL                                                                |
-| `REDIS_URL`                | yes      | —                                        | `redis://` or `rediss://` URL                                                               |
-| `HTTP_HOST`                | no       | `0.0.0.0`                                | HTTP bind address                                                                           |
-| `HTTP_PORT`                | no       | `3000`                                   | HTTP port                                                                                   |
-| `PUBLIC_BASE_URL`          | no       | —                                        | Public HTTPS URL for tenant webhooks (used from the next milestone)                         |
-| `APP_VERSION`              | no       | `dev`                                    | Build version; the git SHA in Docker                                                        |
-| `SHUTDOWN_TIMEOUT_MS`      | no       | `10000`                                  | Upper bound for graceful shutdown                                                           |
-| `ENCRYPTION_KEY`           | yes      | —                                        | Key for bot tokens and integration secrets at rest (AES-256-GCM). `openssl rand -base64 32` |
-| `ENCRYPTION_KEY_PREVIOUS`  | no       | —                                        | Previous key, still accepted for decryption during rotation                                 |
-| `DEFAULT_LOCALE`           | no       | `ru`                                     | Bot language for users whose Telegram language is unknown (`ru` or `en`)                    |
-| `DEFAULT_TIMEZONE`         | no       | `Europe/Moscow`                          | IANA time zone for new channels                                                             |
-| `TELEGRAM_API_ROOT`        | no       | `https://api.telegram.org`               | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                    |
-| `BOT_SEND_RATE_PER_SECOND` | no       | `25`                                     | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)           |
+| Variable                   | Required | Default                                    | Purpose                                                                                                                                                                                                           |
+| -------------------------- | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                 | no       | `development`                              | `development`, `test` or `production`                                                                                                                                                                             |
+| `LOG_LEVEL`                | no       | `debug` in development, `info` otherwise   | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                                                                                                                                      |
+| `DATABASE_URL`             | yes      | —                                          | `postgres://` connection URL                                                                                                                                                                                      |
+| `REDIS_URL`                | yes      | —                                          | `redis://` or `rediss://` URL                                                                                                                                                                                     |
+| `HTTP_HOST`                | no       | `0.0.0.0`                                  | HTTP bind address                                                                                                                                                                                                 |
+| `HTTP_PORT`                | no       | `3000`                                     | HTTP port                                                                                                                                                                                                         |
+| `PUBLIC_BASE_URL`          | no       | —                                          | Public HTTPS URL for tenant webhooks (used from the next milestone)                                                                                                                                               |
+| `APP_VERSION`              | no       | `dev`                                      | Build version; the git SHA in Docker                                                                                                                                                                              |
+| `SHUTDOWN_TIMEOUT_MS`      | no       | `10000`                                    | Upper bound for graceful shutdown                                                                                                                                                                                 |
+| `ENCRYPTION_KEY`           | yes      | —                                          | Key for bot tokens and integration secrets at rest (AES-256-GCM). `openssl rand -base64 32`                                                                                                                       |
+| `ENCRYPTION_KEY_PREVIOUS`  | no       | —                                          | Previous key, still accepted for decryption during rotation                                                                                                                                                       |
+| `DEFAULT_LOCALE`           | no       | `ru`                                       | Bot language for users whose Telegram language is unknown (`ru` or `en`)                                                                                                                                          |
+| `DEFAULT_TIMEZONE`         | no       | `Europe/Moscow`                            | IANA time zone for new channels                                                                                                                                                                                   |
+| `TELEGRAM_API_ROOT`        | no       | `https://api.telegram.org`                 | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                                                                                                                                          |
+| `BOT_SEND_RATE_PER_SECOND` | no       | `25`                                       | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)                                                                                                                                 |
+| `BOT_TOKEN`                | no       | —                                          | Primary bot token from @BotFather. Without it no bot runs (WARN at startup). Required when `HOSTED_MODE=true`                                                                                                     |
+| `ADMIN_TELEGRAM_IDS`       | no       | —                                          | Comma-separated Telegram user ids of instance admins; the first one owns the instance. Empty: the first `/start` claims a self-hosted instance                                                                    |
+| `HOSTED_MODE`              | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                                                                  |
+| `UPDATES_MODE`             | no       | `auto`                                     | `auto`, `webhook` or `polling`. `auto` picks `webhook` when `PUBLIC_BASE_URL` is set. `webhook` requires `PUBLIC_BASE_URL`, and it must be `https://` unless `TELEGRAM_API_ROOT` points to a Local Bot API server |
+| `SOURCE_CODE_URL`          | no       | `https://github.com/VKirill/tg-autoposter` | Link shown to users who open a private instance                                                                                                                                                                   |
 
 Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HTTP_HOST_PORT`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`; see [Deployment](deployment.md).
 
 ## Processes
 
-| Entry point                  | Role                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------ |
-| `src/apps/webhook-server.ts` | Postgres, Redis and Fastify with `/healthz` and `/readyz`; tenant webhooks come next |
-| `src/apps/worker.ts`         | BullMQ workers; Foundation runs only the `system` queue (`ping` job)                 |
-| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                                        |
+| Entry point                  | Role                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `src/apps/webhook-server.ts` | Health, webhooks or polling for all active bots, primary bot bootstrap |
+| `src/apps/worker.ts`         | BullMQ workers: `system`, `maintenance` (`webhook-health` hourly)      |
+| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                          |
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
 

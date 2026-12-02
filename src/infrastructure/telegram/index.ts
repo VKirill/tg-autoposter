@@ -1,5 +1,6 @@
 export { ALLOWED_UPDATES, type AllowedUpdate } from "./allowed-updates.js";
 export { createApiFactory, type ApiFactory, type ApiFactoryOptions } from "./api-factory.js";
+export { BOT_TOKEN_PATTERN, botIdFromToken, isBotTokenFormat } from "./bot-token.js";
 export {
   createBotRegistry,
   type BotCredentials,

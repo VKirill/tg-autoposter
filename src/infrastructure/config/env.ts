@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isValidTimeZone } from "../../shared/index.js";
+import { BOT_TOKEN_PATTERN } from "../telegram/bot-token.js";
 
 export const LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal", "silent"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -9,7 +10,14 @@ const NODE_ENVS = ["development", "test", "production"] as const;
 export type NodeEnv = (typeof NODE_ENVS)[number];
 
 /** Optional keys reported at DEBUG when unset (names only, never values). */
-export const OPTIONAL_KEYS = ["PUBLIC_BASE_URL", "ENCRYPTION_KEY_PREVIOUS"] as const;
+export const OPTIONAL_KEYS = [
+  "PUBLIC_BASE_URL",
+  "ENCRYPTION_KEY_PREVIOUS",
+  "BOT_TOKEN",
+  "ADMIN_TELEGRAM_IDS",
+] as const;
+
+export const DEFAULT_TELEGRAM_API_ROOT = "https://api.telegram.org";
 
 const emptyToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
@@ -55,11 +63,36 @@ const envSchema = z.object({
   ),
   TELEGRAM_API_ROOT: z.preprocess(
     emptyToUndefined,
-    z.url({ protocol: /^https?$/ }).default("https://api.telegram.org"),
+    z.url({ protocol: /^https?$/ }).default(DEFAULT_TELEGRAM_API_ROOT),
   ),
   BOT_SEND_RATE_PER_SECOND: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1).max(30).default(25),
+  ),
+  BOT_TOKEN: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(BOT_TOKEN_PATTERN, { message: "must look like <bot id>:<secret> from @BotFather" })
+      .optional(),
+  ),
+  ADMIN_TELEGRAM_IDS: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^\s*\d{1,15}(\s*,\s*\d{1,15})*\s*$/, {
+        message: "must be comma-separated numeric Telegram user ids",
+      })
+      .optional(),
+  ),
+  HOSTED_MODE: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("false")),
+  UPDATES_MODE: z.preprocess(
+    emptyToUndefined,
+    z.enum(["auto", "webhook", "polling"]).default("auto"),
+  ),
+  SOURCE_CODE_URL: z.preprocess(
+    emptyToUndefined,
+    z.url({ protocol: /^https?$/ }).default("https://github.com/VKirill/tg-autoposter"),
   ),
 });
 
@@ -85,6 +118,15 @@ export interface AppConfig {
   readonly telegramApiRoot: string;
   /** Sends per second per bot in jobs (Telegram allows about 30). */
   readonly botSendRatePerSecond: number;
+  /** Primary bot token; without it no bot runs. Never logged. */
+  readonly botToken: string | undefined;
+  /** Instance admins; the first one owns the instance tenant. */
+  readonly adminTelegramIds: readonly number[];
+  /** The owner's public instance: anyone may connect a bot; claiming is disabled. */
+  readonly hostedMode: boolean;
+  /** Resolved from `UPDATES_MODE` (`auto` → webhook when `PUBLIC_BASE_URL` is set). */
+  readonly updatesMode: "webhook" | "polling";
+  readonly sourceCodeUrl: string;
   /** Names of optional keys that were not set. */
   readonly unsetOptionalKeys: readonly string[];
 }
@@ -116,6 +158,35 @@ function describeIssue(issue: z.core.$ZodIssue, source: NodeJS.ProcessEnv): Conf
   return { key, reason: issue.message };
 }
 
+/** Rules that involve several keys; reasons never echo values. */
+function crossFieldIssues(
+  env: z.infer<typeof envSchema>,
+  updatesMode: "webhook" | "polling",
+  hostedMode: boolean,
+): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  if (env.UPDATES_MODE === "webhook" && !env.PUBLIC_BASE_URL) {
+    issues.push({ key: "UPDATES_MODE", reason: "webhook mode requires PUBLIC_BASE_URL" });
+  }
+  if (hostedMode && updatesMode === "polling") {
+    issues.push({
+      key: "HOSTED_MODE",
+      reason: "hosted mode requires webhook updates (set PUBLIC_BASE_URL)",
+    });
+  }
+  if (hostedMode && !env.BOT_TOKEN) {
+    issues.push({ key: "BOT_TOKEN", reason: "is required when HOSTED_MODE=true" });
+  }
+  if (
+    updatesMode === "webhook" &&
+    env.PUBLIC_BASE_URL?.startsWith("http:") &&
+    env.TELEGRAM_API_ROOT === DEFAULT_TELEGRAM_API_ROOT
+  ) {
+    issues.push({ key: "PUBLIC_BASE_URL", reason: "must use https for Telegram webhooks" });
+  }
+  return issues;
+}
+
 /** Parses an environment object into a frozen typed config. Throws ConfigError. */
 export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
   const result = envSchema.safeParse(source);
@@ -124,6 +195,20 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
   }
 
   const env = result.data;
+  const updatesMode =
+    env.UPDATES_MODE === "auto" ? (env.PUBLIC_BASE_URL ? "webhook" : "polling") : env.UPDATES_MODE;
+  const hostedMode = env.HOSTED_MODE === "true";
+  const issues = crossFieldIssues(env, updatesMode, hostedMode);
+  if (issues.length > 0) throw new ConfigError(issues);
+
+  const adminTelegramIds = [
+    ...new Set(
+      (env.ADMIN_TELEGRAM_IDS ?? "")
+        .split(",")
+        .filter((part) => part.trim() !== "")
+        .map((part) => Number(part.trim())),
+    ),
+  ];
   const unsetOptionalKeys = OPTIONAL_KEYS.filter((key) => env[key] === undefined);
 
   return Object.freeze({
@@ -142,6 +227,11 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     defaultTimezone: env.DEFAULT_TIMEZONE,
     telegramApiRoot: env.TELEGRAM_API_ROOT,
     botSendRatePerSecond: env.BOT_SEND_RATE_PER_SECOND,
+    botToken: env.BOT_TOKEN,
+    adminTelegramIds: Object.freeze(adminTelegramIds),
+    hostedMode,
+    updatesMode,
+    sourceCodeUrl: env.SOURCE_CODE_URL,
     unsetOptionalKeys: Object.freeze([...unsetOptionalKeys]),
   });
 }
@@ -164,5 +254,9 @@ export function describeConfig(config: AppConfig) {
     defaultLocale: config.defaultLocale,
     defaultTimezone: config.defaultTimezone,
     telegramApiRoot: config.telegramApiRoot,
+    hostedMode: config.hostedMode,
+    updatesMode: config.updatesMode,
+    adminCount: config.adminTelegramIds.length,
+    primaryBotConfigured: Boolean(config.botToken),
   };
 }

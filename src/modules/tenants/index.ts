@@ -1,0 +1,193 @@
+import { Composer, type MiddlewareFn } from "grammy";
+
+import type { SecretBox } from "../../infrastructure/crypto/index.js";
+import type { Database } from "../../infrastructure/db/index.js";
+import type { I18n, Locale } from "../../infrastructure/i18n/index.js";
+import type { Logger } from "../../infrastructure/logger/index.js";
+import type {
+  ApiFactory,
+  BotContext,
+  BotRegistry,
+  MenuRegistry,
+  MenuSection,
+  PendingInputStore,
+} from "../../infrastructure/telegram/index.js";
+import type { JobRegistration, SchedulerRegistration } from "../../infrastructure/queue/index.js";
+import type { Clock } from "../../shared/index.js";
+import { createAccessMiddleware, createUserMiddleware } from "./handlers/access.js";
+import { createBotSettingsComposer } from "./handlers/bot-settings.js";
+import { createPreAccessComposer } from "./handlers/language.js";
+import { TENANTS_MENU_SECTIONS, createMainMenuComposer } from "./handlers/main-menu.js";
+import { createOnboardingComposer } from "./handlers/onboarding.js";
+import {
+  createAccessService,
+  type AccessService,
+  type MemberResolver,
+} from "./services/access-service.js";
+import type { UpdatesTarget } from "./services/bot-registration.js";
+import {
+  createBotService,
+  type BotLifecycleHooks,
+  type BotService,
+} from "./services/bot-service.js";
+import { createInstanceService, type InstanceService } from "./services/instance-service.js";
+import { createOnboardingService } from "./services/onboarding-service.js";
+import { createOwnerNotifier, type OwnerNotifier } from "./services/owner-notifier.js";
+import { createWebhookHealthJob, webhookHealthScheduler } from "./jobs/webhook-health-job.js";
+import {
+  createTelegramUserService,
+  type TelegramUserService,
+} from "./services/telegram-user-service.js";
+
+export { BOT_COMMANDS, type BotCommandSpec } from "./models/bot-commands.js";
+export { BOT_STATUSES, type BotStatus } from "./models/bot.js";
+export { decidePrimaryAccess, type PrimaryAccessDecision } from "./models/primary-access.js";
+export { MAIN_MENU_CALLBACK, renderMainMenu } from "./handlers/main-menu.js";
+export type { AccessService, MemberResolver } from "./services/access-service.js";
+export {
+  applyBotCommands,
+  webhookUrlFor,
+  type UpdatesTarget,
+} from "./services/bot-registration.js";
+export {
+  createBotCredentialsProvider,
+  createWebhookSecretVerifier,
+} from "./services/bot-credentials.js";
+export type { BotLifecycleHooks, BotService, BotTarget, BotView } from "./services/bot-service.js";
+export type { InstanceService, PrimaryAccess } from "./services/instance-service.js";
+export type { TelegramUserService } from "./services/telegram-user-service.js";
+export type { OwnerNotifier } from "./services/owner-notifier.js";
+export { WEBHOOK_HEALTH_JOB, type WebhookHealthSummary } from "./jobs/webhook-health-job.js";
+
+export interface TenantsConfig {
+  /** True on the owner's hosted instance; false for a self-hosted copy. */
+  readonly hostedMode: boolean;
+  readonly updates: UpdatesTarget;
+  readonly botToken: string | undefined;
+  readonly adminTelegramIds: readonly number[];
+  readonly sourceCodeUrl: string;
+  readonly defaultLocale: Locale;
+  readonly defaultTimezone: string;
+}
+
+export interface TenantsModuleDeps {
+  readonly db: Database;
+  readonly config: TenantsConfig;
+  readonly secretBox: SecretBox;
+  readonly apiFactory: ApiFactory;
+  readonly registry: BotRegistry;
+  readonly i18n: I18n;
+  readonly pendingInput: PendingInputStore;
+  readonly menuRegistry: MenuRegistry;
+  readonly hooks?: BotLifecycleHooks;
+  readonly logger: Logger;
+  readonly clock?: Clock;
+}
+
+export interface TenantsModule {
+  readonly bots: BotService;
+  readonly instance: InstanceService;
+  readonly users: TelegramUserService;
+  readonly access: AccessService;
+  /** First: records the sender and applies the stored language. */
+  readonly userMiddleware: MiddlewareFn<BotContext>;
+  /** Before the access check on every bot: `/lang` and the pasted-token guard. */
+  readonly preAccessComposer: Composer<BotContext>;
+  /** Installed on the primary bot only (`record.kind === "primary"`). */
+  readonly onboardingComposer: Composer<BotContext>;
+  /** Stops strangers in private chats; sets `ctx.tenant`. */
+  readonly accessMiddleware: MiddlewareFn<BotContext>;
+  /** Main menu, `/bot` and `/updatebot`, after the access check. */
+  readonly composer: Composer<BotContext>;
+  readonly menuSections: readonly MenuSection[];
+  readonly notifier: OwnerNotifier;
+  readonly jobs: readonly JobRegistration[];
+  readonly schedulers: readonly SchedulerRegistration[];
+  registerMemberResolver(resolver: MemberResolver): void;
+}
+
+/** Tenants, their users and bots, onboarding, access and the main menu. */
+export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
+  const logger = deps.logger.child({ module: "tenants" });
+  const { config, db, i18n, pendingInput, registry } = deps;
+  const bots = createBotService({
+    db,
+    updates: config.updates,
+    secretBox: deps.secretBox,
+    apiFactory: deps.apiFactory,
+    registry,
+    i18n,
+    ...(deps.hooks ? { hooks: deps.hooks } : {}),
+    logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+  const instance = createInstanceService({
+    db,
+    config,
+    secretBox: deps.secretBox,
+    apiFactory: deps.apiFactory,
+    registry,
+    i18n,
+    logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+  const users = createTelegramUserService({ db, i18n });
+  const access = createAccessService({ db, logger });
+  const onboarding = createOnboardingService({
+    db,
+    hostedMode: config.hostedMode,
+    bots,
+    i18n,
+    logger,
+  });
+
+  const notifier = createOwnerNotifier({
+    db,
+    i18n,
+    registry,
+    instance,
+    defaultLocale: config.defaultLocale,
+    logger,
+  });
+  const webhookHealth = createWebhookHealthJob({
+    bots,
+    notifier,
+    registry,
+    updates: config.updates,
+    logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+
+  deps.menuRegistry.add(TENANTS_MENU_SECTIONS);
+  const composer = new Composer<BotContext>();
+  composer.use(createMainMenuComposer(deps.menuRegistry));
+  composer.use(
+    createBotSettingsComposer({
+      bots,
+      registry,
+      pendingInput,
+      config: { defaultTimezone: config.defaultTimezone, updatesMode: config.updates.mode },
+    }),
+  );
+
+  logger.debug(
+    { hostedMode: config.hostedMode, updates: config.updates.mode },
+    "tenants module ready",
+  );
+  return {
+    bots,
+    instance,
+    users,
+    access,
+    userMiddleware: createUserMiddleware(users),
+    preAccessComposer: createPreAccessComposer({ users, pendingInput }),
+    onboardingComposer: createOnboardingComposer({ config, instance, onboarding, pendingInput }),
+    accessMiddleware: createAccessMiddleware({ access, instance, config }),
+    composer,
+    menuSections: TENANTS_MENU_SECTIONS,
+    notifier,
+    jobs: [webhookHealth.registration],
+    schedulers: [webhookHealthScheduler],
+    registerMemberResolver: (resolver) => access.registerMemberResolver(resolver),
+  };
+}

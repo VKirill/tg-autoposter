@@ -1,15 +1,33 @@
+import type { Queue } from "bullmq";
+
 import type { AppConfig } from "../infrastructure/config/index.js";
+import { createSecretBox, parseEncryptionKey } from "../infrastructure/crypto/index.js";
+import { createDatabase } from "../infrastructure/db/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import {
   QUEUE_NAMES,
   closeRedis,
+  createDispatchingProcessor,
+  createQueue,
   createRedisConnection,
   createSystemProcessor,
   createWorker,
+  upsertScheduler,
+  type JobRegistration,
+  type QueueName,
+  type SchedulerRegistration,
   type WorkerHandle,
 } from "../infrastructure/queue/index.js";
+import {
+  createApiFactory,
+  createBotRegistry,
+  createMenuRegistry,
+  createPendingInputStore,
+} from "../infrastructure/telegram/index.js";
+import { createBotCredentialsProvider, createTenantsModule } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { Lifecycle } from "./lifecycle.js";
+import { loadI18n, updatesTargetOf } from "./webhook-server.js";
 
 export interface WorkerApp {
   readonly lifecycle: Lifecycle;
@@ -20,9 +38,12 @@ export interface StartOptions {
   readonly exit?: (code: number) => void;
 }
 
+/** Queues that run one job at a time. */
+const SERIAL_QUEUES = new Set<QueueName>([QUEUE_NAMES.maintenance]);
+
 /**
- * Composition root of the worker process. Feature milestones register their
- * module job processors here; Foundation runs only the `system` queue.
+ * Composition root of the worker process: module job processors, their
+ * schedulers and the `system` queue.
  */
 export async function startWorker(
   config: AppConfig,
@@ -36,8 +57,88 @@ export async function startWorker(
   });
 
   try {
+    const database = createDatabase({ url: config.databaseUrl, logger });
+    lifecycle.register("postgres", () => database.close());
+
     const connection = createRedisConnection({ url: config.redisUrl, logger, role: "worker" });
     lifecycle.register("redis", () => closeRedis(connection));
+    const queueRedis = createRedisConnection({ url: config.redisUrl, logger, role: "queue" });
+    lifecycle.register("redis:queue", () => closeRedis(queueRedis));
+
+    const i18n = await loadI18n(config, logger);
+    const secretBox = createSecretBox({
+      key: parseEncryptionKey(config.encryptionKey),
+      ...(config.encryptionKeyPrevious
+        ? { previousKey: parseEncryptionKey(config.encryptionKeyPrevious) }
+        : {}),
+    });
+    const apiFactory = createApiFactory({
+      apiRoot: config.telegramApiRoot,
+      maxRetryAttempts: 3,
+      maxDelaySeconds: 30,
+    });
+    const registry = createBotRegistry({
+      provider: createBotCredentialsProvider({ db: database.db, secretBox, logger }),
+      apiFactory,
+      logger,
+    });
+    const tenants = createTenantsModule({
+      db: database.db,
+      config: {
+        hostedMode: config.hostedMode,
+        updates: updatesTargetOf(config),
+        botToken: config.botToken,
+        adminTelegramIds: config.adminTelegramIds,
+        sourceCodeUrl: config.sourceCodeUrl,
+        defaultLocale: config.defaultLocale,
+        defaultTimezone: config.defaultTimezone,
+      },
+      secretBox,
+      apiFactory,
+      registry,
+      i18n,
+      pendingInput: createPendingInputStore(queueRedis),
+      menuRegistry: createMenuRegistry(),
+      logger,
+    });
+
+    const jobs: readonly JobRegistration[] = [...tenants.jobs];
+    const schedulers: readonly SchedulerRegistration[] = [...tenants.schedulers];
+    const queueNames = [
+      ...new Set<QueueName>([...jobs.map((job) => job.queue), ...schedulers.map((s) => s.queue)]),
+    ];
+
+    const queues = new Map<QueueName, Queue>();
+    for (const name of queueNames) {
+      const queue = createQueue(name, queueRedis);
+      queues.set(name, queue);
+      lifecycle.register(`queue:${name}`, () => queue.close());
+    }
+    for (const scheduler of schedulers) {
+      const queue = queues.get(scheduler.queue);
+      if (!queue) continue;
+      await upsertScheduler(queue, scheduler.schedulerId, scheduler.repeat, {
+        name: scheduler.jobName,
+        data: {},
+      });
+      logger.info(
+        { queue: scheduler.queue, schedulerId: scheduler.schedulerId },
+        "scheduler registered",
+      );
+    }
+
+    const workers: WorkerHandle[] = [];
+    for (const name of new Set(jobs.map((job) => job.queue))) {
+      const worker = createWorker({
+        queue: name,
+        processor: createDispatchingProcessor(name, jobs, logger),
+        connection,
+        logger,
+        concurrency: SERIAL_QUEUES.has(name) ? 1 : 5,
+      });
+      lifecycle.register(`worker:${name}`, () => worker.close());
+      workers.push(worker);
+    }
 
     const system = createWorker({
       queue: QUEUE_NAMES.system,
@@ -47,9 +148,10 @@ export async function startWorker(
       concurrency: 1,
     });
     lifecycle.register("worker:system", () => system.close());
+    workers.push(system);
 
-    await system.waitUntilReady();
-    return { lifecycle, workers: [system] };
+    await Promise.all(workers.map((worker) => worker.waitUntilReady()));
+    return { lifecycle, workers };
   } catch (error) {
     logger.error({ err: error }, "worker failed to start");
     await lifecycle.shutdown("startup failed", 1);

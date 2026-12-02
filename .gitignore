@@ -63,3 +63,4 @@ tmp/
 # Local-only notes with private data (not published)
 /PLAN.md
 .data/
+test/fixtures/media/.generated/

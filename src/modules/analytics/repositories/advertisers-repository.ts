@@ -88,6 +88,14 @@ export const advertisersRepository = {
       .limit(limit);
   },
 
+  async count(db: DbOrTx, tenantId: string): Promise<number> {
+    const [row] = await db
+      .select({ value: count() })
+      .from(advertisers)
+      .where(eq(advertisers.tenantId, tenantId));
+    return row?.value ?? 0;
+  },
+
   async update(
     db: DbOrTx,
     tenantId: string,

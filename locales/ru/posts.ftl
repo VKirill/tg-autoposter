@@ -29,6 +29,7 @@ posts-error-not-found = Пост не найден.
 posts-error-forbidden = Нет доступа к этому посту.
 posts-error-content-invalid = Содержимое не прошло проверку.
 posts-error-wrong-status = Это действие недоступно для поста в текущем статусе.
+posts-error-media-changed = Медиа поста изменились, повторите действие.
 posts-confirm-publish-now = Опубликовать /post{ $number } в «{ $channel }» сейчас?
 posts-publishing = 🚀 Публикую…
 posts-choose-date = Выберите день:
@@ -245,3 +246,6 @@ posts-render-failed = Не удалось собрать пост /post{ $postNo
 posts-fail-render_failed = пост не собирается по шаблону
 posts-render-warning-rich-media-dropped = В расширенном сообщении это медиа не поддерживается и будет убрано.
 posts-render-warning-rich-buttons-dropped = В расширенном сообщении кнопки не поддерживаются и будут убраны.
+
+posts-publish-gate-timeout = ⚠️ Пост /post{ $postNo } не опубликован: подготовка медиа не завершилась за 10 минут
+posts-publish-content-invalid = ⚠️ Пост /post{ $postNo } не опубликован: после оформления текст превысил лимит Telegram

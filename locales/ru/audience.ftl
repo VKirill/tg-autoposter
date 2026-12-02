@@ -28,3 +28,33 @@ audience-welcome-delay = ⏱ Задержка: { $delay }
 audience-rights-missing = Боту не хватает прав в канале: { $rights }.
 audience-rights-warning = ⚠️ «{ $title }»: бот не может принимать заявки — нет права «Добавление участников».
 audience-start-subscribed = Готово! Теперь бот сможет присылать вам новости канала «{ $title }».
+audience-menu-broadcasts = 📣 Рассылки
+audience-broadcast-list = Рассылки:
+audience-broadcast-list-item = #{ $number } · { $status } · { $sent }/{ $total }
+audience-broadcast-new = ➕ Новая рассылка
+audience-broadcast-send-content = Пришлите сообщение для рассылки.
+audience-broadcast-album-unsupported = Альбомы в рассылке не поддерживаются: пришлите одно сообщение.
+audience-broadcast-choose-channels = Кому отправить? Подписчики выбранных каналов: { $count }.
+audience-broadcast-empty = В выбранных каналах нет подписчиков, которым бот может написать.
+audience-broadcast-choose-time = Когда отправить? Нажмите «Сейчас» или напишите дату, например «26.11 11:00».
+audience-broadcast-now = 🚀 Сейчас
+audience-broadcast-confirm = Рассылка #{ $number }: { $count } получателей, { $when }. Запустить?
+audience-broadcast-scheduled = 🗓 Рассылка #{ $number } запланирована на { $when }.
+audience-broadcast-time-past = Это время уже прошло. Укажите будущее.
+audience-broadcast-progress = 📣 Рассылка #{ $number }: { $processed } из { $total } ({ $percent }%)
+audience-broadcast-report = ✅ Рассылка #{ $number } завершена за { $duration }.
+    Доставлено: { $sent } · Заблокировали бота: { $blocked } · Недоступны: { $unreachable } · Ошибки: { $failed } · Неизвестно: { $unknown }
+audience-broadcast-cancel = ⏹ Остановить
+audience-broadcast-cancel-confirm = Остановить рассылку #{ $number }?
+audience-broadcast-cancelled = ⏹ Рассылка #{ $number } остановлена: отправлено { $sent }.
+audience-broadcast-failed = ❌ Рассылка #{ $number } прервана из-за ошибки. Отправлено: { $sent }.
+audience-broadcast-status-draft = черновик
+audience-broadcast-status-scheduled = запланирована
+audience-broadcast-status-sending = идёт
+audience-broadcast-status-done = завершена
+audience-broadcast-status-cancelled = остановлена
+audience-broadcast-status-failed = ошибка
+audience-broadcast-card = Рассылка #{ $number }
+    Статус: { $status }
+    Отправлено: { $sent }/{ $total }
+    Время: { $when }

@@ -12,6 +12,8 @@ import type {
   TemplateService,
   TemplateState,
 } from "../services/template-service.js";
+import type { WatermarkSettingsService } from "../services/watermark-settings-service.js";
+import { renderWatermarkMenu } from "./watermark-menu.js";
 import { BUTTONS_CONVERSATION } from "./conversations/buttons-input.js";
 import { REACTIONS_CONVERSATION } from "./conversations/reactions-input.js";
 import type { TemplateConversationArg } from "./conversations/shared.js";
@@ -33,6 +35,7 @@ const DELETE_PRESETS = [720, 1440, 2870, 4320, 10080] as const;
 
 export interface TemplateMenuDeps {
   readonly templates: TemplateService;
+  readonly watermarks: WatermarkSettingsService;
   readonly channels: Pick<ChannelsApi, "getChannelByNumber" | "requirePermission">;
   readonly logger: Logger;
 }
@@ -130,6 +133,7 @@ function templateKeyboard(
       callback_data: tpCb(n, p, "rx"),
     },
   ]);
+  rows.push([{ text: ctx.t("templates-watermark-button"), callback_data: tpCb(n, p, "wm") }]);
   rows.push([{ text: ctx.t("templates-defaults"), callback_data: tpCb(n, p, "df") }]);
   rows.push([{ text: ctx.t("templates-preview"), callback_data: tpCb(n, p, "pv") }]);
   rows.push([
@@ -368,6 +372,10 @@ export function registerTemplateMenu(composer: Composer<BotContext>, deps: Templ
           ctx.t("templates-reactions-choose"),
           reactionsKeyboard(ctx, channel.number, profile),
         );
+        return;
+      case "wm":
+        await ctx.answerCallbackQuery();
+        await renderWatermarkMenu(ctx, deps, tenant, channel, profile);
         return;
       case "df":
         await ctx.answerCallbackQuery();

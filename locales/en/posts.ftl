@@ -29,6 +29,7 @@ posts-error-not-found = Post not found.
 posts-error-forbidden = You can't access this post.
 posts-error-content-invalid = The content failed validation.
 posts-error-wrong-status = This action isn't available in the post's current status.
+posts-error-media-changed = The post media changed; try the action again.
 posts-confirm-publish-now = Publish /post{ $number } to "{ $channel }" now?
 posts-publishing = 🚀 Publishing…
 posts-choose-date = Choose a day:
@@ -245,3 +246,6 @@ posts-render-failed = Could not build post /post{ $postNo } with the template.
 posts-fail-render_failed = the post does not fit the template
 posts-render-warning-rich-media-dropped = Rich messages cannot carry this media; it will be removed.
 posts-render-warning-rich-buttons-dropped = Rich messages cannot carry buttons; they will be dropped.
+
+posts-publish-gate-timeout = ⚠️ Post /post{ $postNo } was not published: media preparation did not finish within 10 minutes
+posts-publish-content-invalid = ⚠️ Post /post{ $postNo } was not published: after formatting the text exceeds Telegram's limit

@@ -136,4 +136,18 @@ export const broadcastRepository = {
       .returning();
     return row ?? null;
   },
+
+  async removeDraft(db: DbOrTx, tenantId: string, id: string): Promise<boolean> {
+    const rows = await db
+      .delete(broadcasts)
+      .where(
+        and(
+          eq(broadcasts.tenantId, tenantId),
+          eq(broadcasts.id, id),
+          eq(broadcasts.status, "draft"),
+        ),
+      )
+      .returning({ id: broadcasts.id });
+    return rows.length > 0;
+  },
 };

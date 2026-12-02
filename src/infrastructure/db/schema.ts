@@ -8,3 +8,4 @@ export * from "../../modules/posts/schema.js";
 export * from "../../modules/templates/schema.js";
 export * from "../../modules/analytics/schema.js";
 export * from "../../modules/audience/schema.js";
+export * from "../../modules/media/schema.js";

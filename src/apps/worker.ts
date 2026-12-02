@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+
 import type { Queue } from "bullmq";
 
 import type { AppConfig } from "../infrastructure/config/index.js";
@@ -8,7 +10,13 @@ import {
 } from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
-import type { Clock } from "../shared/index.js";
+import {
+  checkMediaTools,
+  MediaError,
+  mediaFileLimits,
+  sweepStaleTempDirs,
+} from "../infrastructure/media/index.js";
+import { HOUR_MS, type Clock } from "../shared/index.js";
 import {
   QUEUE_NAMES,
   closeRedis,
@@ -30,8 +38,10 @@ import {
   createMenuRegistry,
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
+import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
   createTemplatesModule,
@@ -62,7 +72,10 @@ export interface StartOptions {
 const SERIAL_QUEUES = new Set<QueueName>([QUEUE_NAMES.maintenance]);
 
 /** Worker concurrency per queue (default 5). */
-const CONCURRENCY: Partial<Record<QueueName, number>> = { [QUEUE_NAMES.publish]: 10 };
+const CONCURRENCY: Partial<Record<QueueName, number>> = {
+  [QUEUE_NAMES.publish]: 10,
+  [QUEUE_NAMES.media]: 2,
+};
 
 /**
  * Composition root of the worker process: module job processors, their
@@ -87,6 +100,14 @@ export async function startWorker(
     lifecycle.register("redis", () => closeRedis(connection));
     const queueRedis = createRedisConnection({ url: config.redisUrl, logger, role: "queue" });
     lifecycle.register("redis:queue", () => closeRedis(queueRedis));
+
+    await mkdir(config.mediaDir, { recursive: true });
+    await sweepStaleTempDirs(config.mediaDir, 6 * HOUR_MS, logger);
+    try {
+      await checkMediaTools(logger);
+    } catch (error) {
+      if (!(error instanceof MediaError)) throw error;
+    }
 
     const i18n = await loadI18n(config, logger);
     const mediaPreviewCodec = createSignedTokenCodec(
@@ -176,6 +197,19 @@ export async function startWorker(
       rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
+    const analytics = createAnalyticsModule({
+      db: database.db,
+      logger,
+      i18n,
+      channels: channels.api,
+      posts: posts.api,
+      tenantDirectory,
+      // The worker never renders interactive post cards.
+      renderPostCard: () => Promise.resolve(),
+    });
+    posts.registerPublishGate(analytics.publishGates[0]);
+    posts.registerContentTransformer(analytics.contentTransformers[0]);
+    posts.registerPostMenuContribution(analytics.menuContribution);
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -199,6 +233,33 @@ export async function startWorker(
     });
     posts.registerRenderHooks(templates.renderHooks);
 
+    const media = createMediaModule({
+      db: database.db,
+      logger,
+      config: { mediaDir: config.mediaDir },
+      fileLimits: mediaFileLimits(config.telegramApiRoot),
+      mediaQueue: producer(QUEUE_NAMES.media),
+      rateLimiter,
+      getBotApi,
+      posts,
+      templates,
+      channels,
+      i18n,
+      getUserLocale: (telegramUserId) => tenantDirectory.getUserLocale(telegramUserId),
+      notifyUser: async (n) => {
+        await channels.api.notifyUsers(
+          n.botId,
+          [n.telegramUserId],
+          n.key,
+          n.params,
+          n.buttons ? { reply_markup: { inline_keyboard: n.buttons } } : undefined,
+        );
+      },
+    });
+    posts.registerPublishGate(media.publishGate);
+    posts.registerContentTransformer(media.contentTransformer);
+    posts.registerPostMenuContribution(media.menuContribution);
+
     // Rights warnings reach tenant admins through the channels notifier.
     const audienceNotifier: AudienceNotifier = {
       async notifyChannelManagers(tenantId, channelId, messageKey, params) {
@@ -217,6 +278,7 @@ export async function startWorker(
       logger,
       notifier: audienceNotifier,
       botApi: getBotApi,
+      tenantDirectory,
       ...(options.clock ? { clock: options.clock } : {}),
     });
 
@@ -224,7 +286,9 @@ export async function startWorker(
       ...tenants.jobs,
       ...channels.jobs,
       ...templates.jobs,
+      ...media.jobs,
       ...audience.jobs,
+      ...analytics.jobs,
       ...posts.jobs,
     ];
     const schedulers: readonly SchedulerRegistration[] = [

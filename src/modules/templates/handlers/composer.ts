@@ -7,6 +7,7 @@ import type { BotContext, BotConversationContext } from "../../../infrastructure
 import type { ChannelsApi } from "../../channels/index.js";
 import type { PostsApi } from "../../posts/index.js";
 import type { InteractionService } from "../services/interaction-service.js";
+import type { WatermarkSettingsService } from "../services/watermark-settings-service.js";
 import type { TemplateService } from "../services/template-service.js";
 import { BUTTONS_CONVERSATION, createButtonsConversation } from "./conversations/buttons-input.js";
 import { createHiddenConversation, HIDDEN_CONVERSATION } from "./conversations/hidden-input.js";
@@ -21,9 +22,17 @@ import {
 } from "./conversations/signature-input.js";
 import { registerInteractionSetup } from "./interaction-setup.js";
 import { registerTemplateMenu } from "./template-menu.js";
+import {
+  createWatermarkImageConversation,
+  createWatermarkTextConversation,
+  registerWatermarkMenu,
+  WATERMARK_IMAGE_CONVERSATION,
+  WATERMARK_TEXT_CONVERSATION,
+} from "./watermark-menu.js";
 
 export interface TemplateHandlerDeps {
   readonly templates: TemplateService;
+  readonly watermarks: WatermarkSettingsService;
   readonly channels: Pick<ChannelsApi, "getChannelByNumber" | "requirePermission">;
   readonly posts: Pick<PostsApi, "getPostForEdit" | "refreshPreview">;
   readonly interactions: InteractionService;
@@ -53,6 +62,18 @@ export function createTemplatesComposer(deps: TemplateHandlerDeps): Composer<Bot
       REACTIONS_CONVERSATION,
     ),
   );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createWatermarkTextConversation(deps),
+      WATERMARK_TEXT_CONVERSATION,
+    ),
+  );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createWatermarkImageConversation(deps),
+      WATERMARK_IMAGE_CONVERSATION,
+    ),
+  );
   const interactionConversationDeps = {
     i18n: deps.i18n,
     interactions: deps.interactions,
@@ -73,5 +94,6 @@ export function createTemplatesComposer(deps: TemplateHandlerDeps): Composer<Bot
   );
   registerInteractionSetup(composer, deps);
   registerTemplateMenu(composer, deps);
+  registerWatermarkMenu(composer, deps);
   return composer;
 }

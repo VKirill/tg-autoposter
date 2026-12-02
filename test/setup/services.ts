@@ -1,6 +1,8 @@
 import { onTestFailed } from "vitest";
 import postgres from "postgres";
 import { Redis } from "ioredis";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { parseConfig, type AppConfig } from "../../src/infrastructure/config/index.js";
 import { createDatabase, runMigrations } from "../../src/infrastructure/db/index.js";
@@ -16,6 +18,8 @@ export const TEST_DATABASE_URL =
 export const TEST_ENCRYPTION_KEY =
   process.env.ENCRYPTION_KEY ?? "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 export const TEST_REDIS_URL = process.env.REDIS_URL ?? "redis://127.0.0.1:6380";
+/** The worker creates `MEDIA_DIR` at start; tests keep it out of `/data`. */
+export const TEST_MEDIA_DIR = join(tmpdir(), "tg-autoposter-test-media");
 
 /** A port nothing listens on, to simulate an unreachable dependency. */
 export const UNREACHABLE_REDIS_URL = "redis://127.0.0.1:1";
@@ -76,16 +80,19 @@ export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {
     APP_VERSION: "integration-test",
     SHUTDOWN_TIMEOUT_MS: "5000",
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
+    MEDIA_DIR: TEST_MEDIA_DIR,
     ...overrides,
   });
   return { ...config, httpPort: 0 };
 }
 
+export type CapturedLogs = Logger & { readonly capturedLines: readonly string[] };
+
 /**
  * Logger that keeps lines in memory and prints them only when the current test
  * fails, so passing runs stay quiet. `LOG_LEVEL=debug` (or trace) also streams them live.
  */
-export function captureLogs(sink?: string[]): Logger {
+export function captureLogs(sink?: string[]): CapturedLogs {
   const lines = sink ?? [];
   const live = process.env.LOG_LEVEL === "debug" || process.env.LOG_LEVEL === "trace";
   const logger = createLogger({
@@ -101,7 +108,7 @@ export function captureLogs(sink?: string[]): Logger {
   onTestFailed(() => {
     process.stdout.write(`\n--- captured logs (${lines.length} lines) ---\n${lines.join("\n")}\n`);
   });
-  return logger;
+  return Object.assign(logger, { capturedLines: lines });
 }
 
 function redactCredentials(url: string): string {

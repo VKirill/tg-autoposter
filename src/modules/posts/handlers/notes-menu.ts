@@ -225,6 +225,7 @@ export function registerNotesMenu(composer: Composer<BotContext>, deps: PostHand
             channel: loaded?.channel ?? null,
             issues: validate(note.content),
             locale: ctx.locale,
+            tenant,
           },
         );
         return;

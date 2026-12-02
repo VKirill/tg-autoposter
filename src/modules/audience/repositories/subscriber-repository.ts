@@ -216,6 +216,28 @@ export const subscriberRepository = {
     return rows.length;
   },
 
+  async markDmSucceeded(
+    db: DbOrTx,
+    tenantId: string,
+    channelIds: readonly string[],
+    telegramUserId: number,
+  ): Promise<number> {
+    if (channelIds.length === 0) return 0;
+    const now = new Date();
+    const rows = await db
+      .update(subscribers)
+      .set({ lastDmAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(subscribers.tenantId, tenantId),
+          inArray(subscribers.channelId, [...channelIds]),
+          eq(subscribers.telegramUserId, telegramUserId),
+        ),
+      )
+      .returning({ id: subscribers.id });
+    return rows.length;
+  },
+
   async getById(db: DbOrTx, subscriberId: string): Promise<SubscriberRow | null> {
     const [row] = await db.select().from(subscribers).where(eq(subscribers.id, subscriberId));
     return row ?? null;

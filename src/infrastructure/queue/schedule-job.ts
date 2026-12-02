@@ -1,4 +1,4 @@
-import type { Job, Queue } from "bullmq";
+import type { BackoffOptions, Job, Queue } from "bullmq";
 
 import { assertValidJobId } from "./job-ids.js";
 
@@ -8,6 +8,7 @@ export interface ScheduleJobOptions {
   readonly jobId: string;
   readonly delayMs: number;
   readonly attempts?: number;
+  readonly backoff?: BackoffOptions;
 }
 
 /** States whose job had not run yet; replacing them is a reschedule. */
@@ -44,6 +45,7 @@ export async function scheduleJob<D, R, N extends string>(
   assertValidJobId(jobId);
   const delay = Math.max(0, Math.round(options.delayMs));
   const attempts = options.attempts ? { attempts: options.attempts } : {};
+  const backoff = options.backoff ? { backoff: options.backoff } : {};
 
   let status: ScheduleJobStatus = "scheduled";
   const existing = (await queue.getJob(jobId)) as Job | undefined;
@@ -54,7 +56,7 @@ export async function scheduleJob<D, R, N extends string>(
   }
 
   // Queue generics make `add` hard to call generically; the types above already constrain inputs.
-  await (queue as unknown as Queue).add(name, data, { jobId, delay, ...attempts });
+  await (queue as unknown as Queue).add(name, data, { jobId, delay, ...attempts, ...backoff });
   return { status, jobId };
 }
 

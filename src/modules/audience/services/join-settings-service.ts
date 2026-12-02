@@ -243,6 +243,7 @@ export function createJoinSettingsService(deps: JoinSettingsServiceDeps): JoinSe
         );
       }
       try {
+        await joinSettingsRepository.upsert(deps.db, tenant.tenantId, channelId, {});
         const row = await welcomeMessageRepository.insertAtEnd(
           deps.db,
           tenant.tenantId,

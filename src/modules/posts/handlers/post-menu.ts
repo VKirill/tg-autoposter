@@ -9,6 +9,11 @@ import type { LoadedPost } from "../services/draft-service.js";
 import { errorParams, postErrors } from "../services/post-errors.js";
 import type { Translate } from "../services/preview-service.js";
 import type { PostHandlerDeps } from "./composer.js";
+import {
+  postViewOf,
+  type PostView,
+  type Translate as ContributionTranslate,
+} from "../services/publish-hooks.js";
 
 export const POST_CALLBACK = /^p\|(\d+)\|(.+)$/;
 
@@ -83,6 +88,29 @@ export async function alertError(ctx: BotContext, error: DomainError): Promise<v
   });
 }
 
+function viewOfLoaded(loaded: LoadedPost): PostView | null {
+  if (!loaded.note || !loaded.post.noteId) return null;
+  return postViewOf(
+    { ...loaded.post, noteId: loaded.post.noteId },
+    loaded.note.content,
+    loaded.channel?.botId ?? "",
+  );
+}
+
+async function contributionRows(
+  deps: PostHandlerDeps,
+  view: PostView | null,
+  tenant: TenantContext | undefined,
+  t: ContributionTranslate,
+): Promise<InlineKeyboardButton[][]> {
+  if (!view || !tenant || !deps.publishHooks) return [];
+  const rows: InlineKeyboardButton[][] = [];
+  for (const contribution of deps.publishHooks.menuContributions()) {
+    for (const row of await contribution.buttons(view, tenant, t)) rows.push([...row]);
+  }
+  return rows;
+}
+
 /** Re-renders the draft menu text and keyboard in the pressed message. */
 export async function renderDraftMenu(
   ctx: BotContext,
@@ -111,8 +139,14 @@ export async function renderDraftMenu(
       ])
     : [[], []];
   const keyboard = buildDraftKeyboard(ctx.t, loaded.post, loaded.channel);
+  const contributions = await contributionRows(
+    deps,
+    viewOfLoaded(loaded),
+    ctx.tenant,
+    (key, params) => ctx.t(key, params),
+  );
   await showMenu(ctx, text, {
-    inline_keyboard: [...keyboard.inline_keyboard, ...issueRows, ...extraRows],
+    inline_keyboard: [...keyboard.inline_keyboard, ...issueRows, ...extraRows, ...contributions],
   });
 }
 

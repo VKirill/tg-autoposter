@@ -3,9 +3,11 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import type { I18n, I18nParams, Locale } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import { describeTelegramError } from "../../../infrastructure/telegram/index.js";
+import type { TenantContext } from "../../../shared/index.js";
 import type { BotHandle, ChannelView } from "../../channels/index.js";
 import { hasBlockingIssues, toSendPlan, type ContentIssue } from "../models/post-content.js";
 import type { NoteRow, PostRow } from "../schema.js";
+import { postViewOf, type PublishHooks } from "./publish-hooks.js";
 import { executeSendPlan } from "./telegram-sender.js";
 import {
   identityRenderHooks,
@@ -29,6 +31,7 @@ export interface PreviewInput {
   readonly channel: ChannelView | null;
   readonly issues: readonly ContentIssue[];
   readonly locale: Locale;
+  readonly tenant?: TenantContext;
 }
 
 export interface PreviewService {
@@ -43,6 +46,8 @@ export interface PreviewServiceDeps {
   readonly buildKeyboard: DraftKeyboardBuilder;
   /** Template rendering and extra menu rows (Task 31); identity when absent. */
   readonly hooks?: RenderHooksRef;
+  /** Cross-module menu rows (Task 36). */
+  readonly publishHooks?: PublishHooks;
 }
 
 /** Sends a silent copy of the content, then the draft menu message. */
@@ -121,9 +126,29 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         hooks().menuRows(rowInput),
         hooks().issueActions({ ...rowInput, issues }),
       ]);
+      const contributions: unknown[][] = [];
+      if (deps.publishHooks && input.tenant && post.noteId) {
+        const view = postViewOf(
+          { ...post, noteId: post.noteId },
+          input.note.content,
+          input.channel?.botId ?? "",
+        );
+        for (const contribution of deps.publishHooks.menuContributions()) {
+          for (const row of await contribution.buttons(view, input.tenant, (key, params) =>
+            deps.i18n.t(input.locale, key, params),
+          )) {
+            contributions.push([...row]);
+          }
+        }
+      }
       await handle.api.sendMessage(chatId, lines.join("\n"), {
         reply_markup: {
-          inline_keyboard: [...keyboard.inline_keyboard, ...issueRows, ...extraRows],
+          inline_keyboard: [
+            ...keyboard.inline_keyboard,
+            ...issueRows,
+            ...extraRows,
+            ...(contributions as never),
+          ],
         },
       });
     },

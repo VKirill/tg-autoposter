@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { Queue } from "bullmq";
 import type { Composer } from "grammy";
 import type { Redis } from "ioredis";
@@ -5,6 +7,7 @@ import type { Redis } from "ioredis";
 import type { Database } from "../../infrastructure/db/index.js";
 import type { I18n } from "../../infrastructure/i18n/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
+import { jobIdFor } from "../../infrastructure/queue/index.js";
 import type {
   BotRateLimiter,
   JobRegistration,
@@ -12,11 +15,11 @@ import type {
 } from "../../infrastructure/queue/index.js";
 import type { BotContext, MenuSection } from "../../infrastructure/telegram/index.js";
 import {
+  DomainError,
   err,
   ok,
   systemClock,
   type Clock,
-  type DomainError,
   type Result,
   type TenantContext,
 } from "../../shared/index.js";
@@ -24,6 +27,7 @@ import type { BotApiProvider, ChannelsApi, TenantDirectory } from "../channels/i
 import { createPostsComposer } from "./handlers/composer.js";
 import { formatWhen } from "./handlers/format.js";
 import { buildDraftKeyboard } from "./handlers/post-menu.js";
+import { renderPostCard } from "./handlers/post-card.js";
 import { createAlbumFlushJob } from "./jobs/album-flush-job.js";
 import { createLifecycleJobHandlers, LIFECYCLE_JOBS } from "./jobs/lifecycle-jobs.js";
 import { publishJobRegistration } from "./jobs/publish-job.js";
@@ -39,6 +43,7 @@ import { createRepeatStore } from "./repositories/repeat-store.js";
 import { noteRepository } from "./repositories/note-repository.js";
 import { postEventRepository } from "./repositories/post-event-repository.js";
 import { postRepository } from "./repositories/post-repository.js";
+import type { PostRow } from "./schema.js";
 import { createBatchService } from "./services/batch-service.js";
 import {
   createRepeatService,
@@ -49,17 +54,37 @@ import { createLifecycleService, type LifecycleService } from "./services/lifecy
 import { createPostNotifier } from "./services/post-notifier.js";
 import { createPreviewService } from "./services/preview-service.js";
 import { createPostEditingApi, type PostEditingApi } from "./services/post-editing-api.js";
+import { createPostKindService, type PostKindService } from "./services/post-kind-service.js";
 import { postErrors } from "./services/post-errors.js";
 import { createScheduleService, type ScheduleService } from "./services/schedule-service.js";
 import { createSlotService } from "./services/slot-service.js";
 import { createRenderHooksRef, type PostRenderHooks } from "./services/render-hooks.js";
-import { buildFromMessage, toSendPlan, validate } from "./models/post-content.js";
+import {
+  createPublishHooks,
+  postViewOf,
+  type PostMenuContribution,
+  type PostView,
+  type PublishContentTransformer,
+  type PublishGate,
+} from "./services/publish-hooks.js";
+import {
+  buildFromMessage,
+  hasBlockingIssues,
+  toSendPlan,
+  validate,
+} from "./models/post-content.js";
+import { parseDateTime } from "./models/datetime-parser.js";
 import { executeSendPlan } from "./services/telegram-sender.js";
-import type { PostContentJson } from "./models/post-content-json.js";
+import type { MediaItem, PostContentJson } from "./models/post-content-json.js";
 import type { PostOptions } from "./models/post-options.js";
-import type { PostKind, PostStatus } from "./models/post-status.js";
+import { POST_STATUSES, type PostKind, type PostStatus } from "./models/post-status.js";
 
-export type { PostContentJson, ContentEntity, UrlButton } from "./models/post-content-json.js";
+export type {
+  MediaItem,
+  PostContentJson,
+  ContentEntity,
+  UrlButton,
+} from "./models/post-content-json.js";
 export type { ContentIssue, ContentIssueCode } from "./models/post-content.js";
 export { mergeDefaults, type PostOptions } from "./models/post-options.js";
 export type { PostKind } from "./models/post-status.js";
@@ -72,6 +97,16 @@ export {
   type RenderWarning,
 } from "./services/render-hooks.js";
 export type { PostStatus } from "./models/post-status.js";
+export type {
+  PostMenuContribution,
+  PostView,
+  PublishContentTransformer,
+  PublishGate,
+  PublishGateInput,
+  PublishGateResult,
+  PublishPhase,
+  Translate,
+} from "./services/publish-hooks.js";
 export { ALBUM_FLUSH_JOB, type AlbumFlushJobData } from "./services/album-buffer.js";
 export { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
 export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js";
@@ -91,6 +126,7 @@ export interface PostsApi {
   readonly cancel: ScheduleService["cancel"];
   readonly updateLifecycleOptions: LifecycleService["updateLifecycleOptions"];
   readonly setRepeat: RepeatService["setRepeat"];
+  readonly setPostKind: PostKindService["setPostKind"];
   readonly getPostByNumber: DraftService["loadPostByNumber"];
   readonly getPostSummary: PostQueryService["getPostSummary"];
   readonly listPostsInRange: PostQueryService["listPostsInRange"];
@@ -103,6 +139,8 @@ export interface PostsApi {
   readonly contentToSendPlan: typeof toSendPlan;
   /** Runs a send plan through a bot `Api` and returns the sent message ids. */
   readonly executeSendPlan: typeof executeSendPlan;
+  /** Free-text date and time parser used by scheduling flows. */
+  readonly parseDateTime: typeof parseDateTime;
   /** A post by its per-tenant number, without permission checks. */
   readonly findPostByNumber: (tenantId: string, postNumber: number) => Promise<PostLookup | null>;
   /** The post by number when the acting user may edit it (Task 32). */
@@ -169,6 +207,22 @@ export interface PostsModule {
   readonly api: PostsApi;
   /** The templates module renders posts through these hooks (Task 31). */
   registerRenderHooks(hooks: PostRenderHooks): void;
+  registerPublishGate(gate: PublishGate): void;
+  registerContentTransformer(transformer: PublishContentTransformer): void;
+  registerPostMenuContribution(contribution: PostMenuContribution): void;
+  /** Re-renders the standard post card for extension modules that update post state. */
+  renderPostCard(ctx: BotContext, tenant: TenantContext, postNumber: number): Promise<void>;
+  /** System access to a post with its content and channel bot, tenant-scoped. */
+  getPostView(tenantId: string, postId: string): Promise<PostView | null>;
+  /** Replaces media of a draft or scheduled post when its media key is unchanged (Task 37). */
+  replaceDraftMedia(
+    ctx: TenantContext,
+    postId: string,
+    media: readonly MediaItem[],
+    expectedMediaKey: string,
+  ): Promise<Result<void, DomainError>>;
+  /** Promotes a due delayed publish job; never publishes before `publish_at`. */
+  wakePublish(tenantId: string, postId: string): Promise<void>;
   readonly composer: Composer<BotContext>;
   readonly menuSections: readonly MenuSection[];
   readonly jobs: readonly JobRegistration[];
@@ -179,6 +233,7 @@ export interface PostsModule {
 export function createPostsModule(deps: PostsModuleDeps): PostsModule {
   const logger = deps.logger.child({ module: "posts" });
   const hooks = createRenderHooksRef();
+  const publishHooks = createPublishHooks();
   const editor = createEditService({
     db: deps.db,
     channels: deps.channels,
@@ -215,6 +270,104 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     logger,
   });
   const clock = deps.clock ?? systemClock;
+
+  async function viewForPost(post: PostRow): Promise<PostView | null> {
+    if (!post.noteId) return null;
+    const [note, channel] = await Promise.all([
+      noteRepository.findNoteById(deps.db, post.tenantId, post.noteId),
+      post.channelId ? deps.channels.getChannel({ tenantId: post.tenantId }, post.channelId) : null,
+    ]);
+    if (!note) return null;
+    return postViewOf({ ...post, noteId: post.noteId }, note.content, channel?.botId ?? "");
+  }
+
+  async function getPostView(tenantId: string, postId: string): Promise<PostView | null> {
+    const post = await postRepository.findPostById(deps.db, tenantId, postId);
+    return post ? viewForPost(post) : null;
+  }
+
+  async function loadPostView(postId: string): Promise<PostView | null> {
+    const post = await postRepository.findPostByIdForJob(deps.db, postId);
+    return post ? viewForPost(post) : null;
+  }
+
+  function mediaKeyOf(media: readonly MediaItem[]): string {
+    return createHash("sha256")
+      .update(media.map((item) => item.fileUniqueId).join(","))
+      .digest("hex")
+      .slice(0, 16);
+  }
+
+  async function replaceDraftMedia(
+    ctx: TenantContext,
+    postId: string,
+    media: readonly MediaItem[],
+    expectedMediaKey: string,
+  ): Promise<Result<void, DomainError>> {
+    const post = await postRepository.findPostById(deps.db, ctx.tenantId, postId);
+    if (!post) return err(postErrors.notFound());
+    if (post.status !== "draft" && post.status !== "scheduled") {
+      return err(postErrors.wrongStatus({ status: post.status }));
+    }
+    if (!(await drafts.canEdit(ctx, post))) return err(postErrors.forbidden());
+    if (!post.noteId) return err(postErrors.notFound());
+    const note = await noteRepository.findNoteById(deps.db, ctx.tenantId, post.noteId);
+    if (!note) return err(postErrors.notFound());
+    if (mediaKeyOf(note.content.media) !== expectedMediaKey) {
+      return err(new DomainError("post_media_changed", "posts-error-media-changed"));
+    }
+    const content: PostContentJson = { ...note.content, media: [...media] };
+    const issues = validate(content, { longFormat: post.options.longFormat ?? "none" });
+    if (hasBlockingIssues(issues)) return err(postErrors.contentInvalid());
+
+    await deps.db.transaction(async (tx) => {
+      const users = await noteRepository.countPostsUsingNote(tx, ctx.tenantId, note.id, [
+        ...POST_STATUSES,
+      ]);
+      if (users > 1) {
+        const number = await deps.tenantDirectory.nextTenantNumber(tx, ctx.tenantId, "note");
+        const copy = await noteRepository.insertNote(tx, {
+          tenantId: ctx.tenantId,
+          number,
+          kind: "draft",
+          title: note.title,
+          content,
+          source: note.source,
+          createdBy: ctx.actorTelegramId,
+        });
+        await postRepository.updatePost(tx, ctx.tenantId, postId, { noteId: copy.id });
+      } else {
+        await noteRepository.updateNoteContent(tx, ctx.tenantId, note.id, content);
+      }
+      await postEventRepository.insertEvent(tx, {
+        postId,
+        tenantId: ctx.tenantId,
+        type: "content_edited",
+        actor: ctx.actorTelegramId,
+      });
+    });
+    logger.info(
+      { tenantId: ctx.tenantId, botId: ctx.botId, postId, mediaCount: media.length },
+      "post media replaced",
+    );
+    return ok(undefined);
+  }
+
+  async function wakePublish(tenantId: string, postId: string): Promise<void> {
+    const post = await postRepository.findPostById(deps.db, tenantId, postId);
+    if (!post || post.status !== "scheduled" || !post.publishAt) return;
+    if (post.publishAt.getTime() > clock.nowMs()) return;
+    const jobId = jobIdFor("publish", postId);
+    const job = await deps.queues.publish.getJob(jobId);
+    if (!job || (await job.getState()) !== "delayed") return;
+    try {
+      await job.promote();
+      logger.info({ tenantId, postId, jobId }, "publish job promoted");
+    } catch (error) {
+      logger.warn({ err: error, tenantId, postId, jobId }, "publish job promotion failed");
+    }
+  }
+
   const notifier = createPostNotifier({
     i18n: deps.i18n,
     directory: deps.tenantDirectory,
@@ -239,6 +392,13 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     logger,
     repeat,
   });
+  const postKinds = createPostKindService({
+    db: deps.db,
+    channels: deps.channels,
+    logger,
+    hooks,
+    syncFollowUps: (post) => lifecycle.syncFollowUps(post),
+  });
   const followUps = deps.followUps ?? lifecycle;
   const schedule = createScheduleService({
     db: deps.db,
@@ -250,6 +410,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     logger,
     clock,
     hooks,
+    publishHooks,
   });
   const slots = createSlotService({ db: deps.db, channels: deps.channels, logger });
   const queries = createPostQueryService({
@@ -294,6 +455,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     clock,
     logger,
     hooks,
+    publishHooks,
     async scheduledText(locale, post, tenant) {
       const channel = post.channelId
         ? await deps.channels.getChannel(tenant, post.channelId)
@@ -326,6 +488,8 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       logger,
       clock,
       hooks,
+      publishHooks,
+      loadPostView,
     }),
   ];
   const lifecycleHandlers = createLifecycleJobHandlers({
@@ -359,6 +523,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       cancel: schedule.cancel,
       updateLifecycleOptions: lifecycle.updateLifecycleOptions,
       setRepeat: repeat.setRepeat,
+      setPostKind: postKinds.setPostKind,
       getPostByNumber: drafts.loadPostByNumber,
       getPostSummary: queries.getPostSummary,
       listPostsInRange: queries.listPostsInRange,
@@ -367,6 +532,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       buildContentFromMessage: buildFromMessage,
       contentToSendPlan: toSendPlan,
       executeSendPlan,
+      parseDateTime,
       getPostForEdit: editing.getPostForEdit,
       refreshPreview: editing.refreshPreview,
       replaceContent: drafts.replaceContent,
@@ -433,6 +599,14 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       hooks.current = next;
       logger.info("render hooks registered");
     },
+    registerPublishGate: publishHooks.registerPublishGate,
+    registerContentTransformer: publishHooks.registerContentTransformer,
+    registerPostMenuContribution: publishHooks.registerPostMenuContribution,
+    renderPostCard: (ctx, tenant, postNumber) =>
+      renderPostCard(ctx, { queries, hooks, publishHooks }, tenant, postNumber),
+    getPostView,
+    replaceDraftMedia,
+    wakePublish,
     composer,
     menuSections: [
       { id: "new-post", order: 10, labelKey: "posts-menu-new", callback: "p|0|new", visible },

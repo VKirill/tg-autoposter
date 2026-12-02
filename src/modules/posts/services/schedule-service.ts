@@ -23,6 +23,7 @@ import { postRepository } from "../repositories/post-repository.js";
 import { slotRepository } from "../repositories/slot-repository.js";
 import type { PostRow } from "../schema.js";
 import type { PostFollowUps } from "./follow-ups.js";
+import { postViewOf, type PublishHooks } from "./publish-hooks.js";
 import { mergeDefaults } from "../models/post-options.js";
 import { identityRenderHooks, renderInputFor, type RenderHooksRef } from "./render-hooks.js";
 import { postErrors, scheduleErrors } from "./post-errors.js";
@@ -31,6 +32,7 @@ export const PUBLISH_JOB = "publish";
 
 export interface PublishJobData {
   readonly postId: string;
+  readonly gateWaits?: number;
 }
 
 /** Earliest allowed `scheduleAt` time and the farthest one. */
@@ -50,6 +52,8 @@ export interface ScheduleServiceDeps {
   readonly clock: Clock;
   /** Template rendering and channel defaults (Task 31); identity when absent. */
   readonly hooks?: RenderHooksRef;
+  /** Publish gates of other modules (Task 36); empty when absent. */
+  readonly publishHooks?: Pick<PublishHooks, "runGates">;
   /** Stops a recurring series when its parent is cancelled (Task 27). */
   readonly repeat?: { stopRepeat(postId: string, reason: "parent_cancelled"): Promise<void> };
 }
@@ -108,6 +112,19 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
     if (post.status === "publishing") return err(scheduleErrors.inProgress());
     if (!canTransition(post.status, "scheduled")) {
       return err(postErrors.wrongStatus({ status: post.status }));
+    }
+    if (deps.publishHooks && post.noteId) {
+      const gate = await deps.publishHooks.runGates({
+        post: postViewOf({ ...post, noteId: post.noteId }, note.content, channel.value.botId),
+        phase: "schedule",
+      });
+      log.debug(
+        { tenantId: tenant.tenantId, postId: post.id, state: gate.state, phase: "schedule" },
+        "publish gate result",
+      );
+      if (gate.state === "blocked") {
+        return err(new DomainError(gate.code, gate.messageKey, gate.params ?? {}));
+      }
     }
     return channel;
   }

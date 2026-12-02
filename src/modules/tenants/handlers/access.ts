@@ -75,6 +75,7 @@ export function createAccessMiddleware(deps: AccessMiddlewareDeps): MiddlewareFn
     if (ctx.chat?.type !== "private") return next();
     if (ctx.tenant) return next();
     if (START_WITH_PAYLOAD.test(ctx.message?.text ?? "")) return next();
+    if (ctx.myChatMember?.chat.type === "private") return next();
 
     ctx.log.debug({ telegramUserId: ctx.from?.id }, "access denied");
     await deny(ctx);

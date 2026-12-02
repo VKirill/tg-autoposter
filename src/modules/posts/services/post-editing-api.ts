@@ -106,6 +106,7 @@ export function createPostEditingApi(deps: PostEditingApiDeps): PostEditingApi {
           longFormat: loaded.post.options.longFormat ?? "none",
         }),
         locale,
+        tenant,
       });
       log.debug({ ...tenantLogContext(tenant), postId }, "preview refreshed");
     },

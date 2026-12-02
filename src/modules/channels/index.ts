@@ -11,6 +11,10 @@ import { createChannelsComposer, isTenantAdmin } from "./handlers/composer.js";
 import { createRightsCheckJob, rightsCheckScheduler } from "./jobs/rights-check-job.js";
 import { createChannelNotifier, type ChannelNotifier } from "./services/channel-notifier.js";
 import { createChannelService, type ChannelService } from "./services/channel-service.js";
+import {
+  createChannelSettingsService,
+  type ChannelSettingsService,
+} from "./services/channel-settings-service.js";
 import { createTopicService, type TopicService } from "./services/topic-service.js";
 import { createTeamService, type TeamService } from "./services/team-service.js";
 import type { BotApiProvider, TenantDirectory } from "./types.js";
@@ -37,6 +41,11 @@ export {
   type RequireRightsOptions,
 } from "./services/channel-service.js";
 export { PERMISSIONS, type EffectiveRole, type Permission } from "./models/permissions.js";
+export { normalizeChannelSettings, type ChannelSettings } from "./models/channel-settings.js";
+export type {
+  ChannelSettingsPatch,
+  ChannelSettingsService,
+} from "./services/channel-settings-service.js";
 export type { ChannelMemberResolver, EffectiveAccess } from "./services/team-service.js";
 export type { BotApiProvider, BotHandle, ChannelView, TenantDirectory } from "./types.js";
 export type { TopicView } from "./services/topic-service.js";
@@ -60,6 +69,8 @@ export interface ChannelsApi {
   readonly memberResolver: TeamService["memberResolver"];
   readonly listTopics: TopicService["listTopics"];
   readonly removeTopic: TopicService["removeTopic"];
+  readonly getChannelSettings: ChannelSettingsService["getChannelSettings"];
+  readonly updateChannelSettings: ChannelSettingsService["updateChannelSettings"];
 }
 
 export interface ChannelsModuleDeps {
@@ -103,6 +114,11 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
     requirePermission: team.requirePermission,
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+  const settings = createChannelSettingsService({
+    db: deps.db,
+    logger,
+    requirePermission: team.requirePermission,
   });
   const notifier = createChannelNotifier({
     i18n: deps.i18n,
@@ -174,6 +190,8 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
       memberResolver: team.memberResolver,
       listTopics: topics.listTopics,
       removeTopic: topics.removeTopic,
+      getChannelSettings: settings.getChannelSettings,
+      updateChannelSettings: settings.updateChannelSettings,
     },
     registerChannelCardSection: (section) => cardSections.register(section),
     composer,

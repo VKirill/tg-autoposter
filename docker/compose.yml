@@ -72,6 +72,7 @@ services:
     <<: *app
     volumes:
       - media-data:/data/media
+      - telegram-bot-api-data:/var/lib/telegram-bot-api:ro
     command: ["node", "dist/apps/webhook-server.js"]
     ports:
       - "127.0.0.1:${HTTP_HOST_PORT:-3460}:3000"
@@ -97,6 +98,7 @@ services:
     <<: *app
     volumes:
       - media-data:/data/media
+      - telegram-bot-api-data:/var/lib/telegram-bot-api:ro
     command: ["node", "dist/apps/worker.js"]
     # The worker has no HTTP server; disable the image's HTTP healthcheck.
     healthcheck:
@@ -112,7 +114,7 @@ services:
   # Local Bot API Server for files up to 2000 MB. Needs an app from my.telegram.org:
   #   docker compose -f docker/compose.yml --env-file .env --profile local-bot-api up -d
   telegram-bot-api:
-    image: aiogram/telegram-bot-api:latest
+    image: aiogram/telegram-bot-api:10.5
     profiles: ["local-bot-api"]
     environment:
       # Not marked required: compose interpolates all services, even inactive profiles.

@@ -36,6 +36,7 @@ export interface FakeCall {
 export interface InjectedError {
   readonly method: string;
   readonly botId?: number;
+  readonly chatId?: number;
   readonly times?: number;
   readonly errorCode: number;
   readonly description: string;
@@ -64,10 +65,17 @@ export interface FakeBotApi {
   addChat(chat: FakeChat): void;
   setMember(chatId: number, member: ChatMember): void;
   setMemberCount(chatId: number, count: number): void;
-  addFile(fileId: string, file: { filePath: string; content: Buffer }): void;
+  addFile(fileId: string, file: { filePath: string; content: Buffer; fileSize?: number }): void;
+  fileDownloadCount(): number;
   injectError(error: InjectedError): void;
   /** The next `times` matching calls are recorded, then the connection is closed without an answer. */
-  injectConnectionDrop(drop: { method: string; botId?: number; times?: number }): void;
+  injectConnectionDrop(drop: {
+    method: string;
+    botId?: number;
+    chatId?: number;
+    times?: number;
+  }): void;
+  setLatency(ms: number): void;
   setWebhookInfo(
     botId: number,
     info: { lastErrorMessage?: string; lastErrorDate?: number; pendingUpdateCount?: number },
@@ -169,13 +177,15 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
   const chats = new Map<number, FakeChat>();
   const members = new Map<string, ChatMember>();
   const memberCounts = new Map<number, number>();
-  const files = new Map<string, { filePath: string; content: Buffer }>();
+  const files = new Map<string, { filePath: string; content: Buffer; fileSize?: number }>();
   const filesByPath = new Map<string, Buffer>();
   const messageCounters = new Map<number, number>();
   const sentMessages = new Map<number, Set<number>>();
   const errors: { error: InjectedError; remaining: number }[] = [];
-  const drops: { method: string; botId?: number; remaining: number }[] = [];
+  const drops: { method: string; botId?: number; chatId?: number; remaining: number }[] = [];
+  let latencyMs = 0;
   let recorded: FakeCall[] = [];
+  let fileDownloads = 0;
   let nextBotId = 7_000_000_001;
   let fileCounter = 0;
 
@@ -390,7 +400,7 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
         return {
           file_id: fileId,
           file_unique_id: `uniq-${fileId}`,
-          file_size: file.content.length,
+          file_size: file.fileSize ?? file.content.length,
           file_path: file.filePath,
         };
       }
@@ -454,12 +464,14 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       }
       const params = (request.body ?? {}) as Params;
       recorded.push({ botId, method, params, at: Date.now() });
+      if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
 
       const drop = drops.find(
         (entry) =>
           entry.remaining > 0 &&
           entry.method === method &&
-          (entry.botId === undefined || entry.botId === botId),
+          (entry.botId === undefined || entry.botId === botId) &&
+          (entry.chatId === undefined || Number(params.chat_id) === entry.chatId),
       );
       if (drop) {
         drop.remaining -= 1;
@@ -472,7 +484,8 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
         (entry) =>
           entry.remaining > 0 &&
           entry.error.method === method &&
-          (entry.error.botId === undefined || entry.error.botId === botId),
+          (entry.error.botId === undefined || entry.error.botId === botId) &&
+          (entry.error.chatId === undefined || Number(params.chat_id) === entry.error.chatId),
       );
       if (injected) {
         injected.remaining -= 1;
@@ -495,6 +508,7 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     async (request, res) => {
       const token = request.params.botPath.slice(3);
       if (!tokens.has(token) || revoked.has(token)) return res.status(401).send("Unauthorized");
+      fileDownloads += 1;
       const content = filesByPath.get(request.params["*"]);
       if (!content) return res.status(404).send("Not Found");
       return res.header("content-type", "application/octet-stream").send(content);
@@ -548,6 +562,9 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       files.set(fileId, file);
       filesByPath.set(file.filePath, file.content);
     },
+    fileDownloadCount() {
+      return fileDownloads;
+    },
     injectError(error) {
       errors.push({ error, remaining: error.times ?? 1 });
     },
@@ -555,8 +572,12 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       drops.push({
         method: drop.method,
         ...(drop.botId !== undefined ? { botId: drop.botId } : {}),
+        ...(drop.chatId !== undefined ? { chatId: drop.chatId } : {}),
         remaining: drop.times ?? 1,
       });
+    },
+    setLatency(ms) {
+      latencyMs = Math.max(0, ms);
     },
     setWebhookInfo(botId, next) {
       const entry = state(botId);

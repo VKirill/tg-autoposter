@@ -14,6 +14,7 @@ import {
 } from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
+import { mediaFileLimits } from "../infrastructure/media/index.js";
 import type { Clock } from "../shared/index.js";
 import {
   QUEUE_NAMES,
@@ -42,14 +43,20 @@ import {
   type UpdatesTarget,
 } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
+import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
+import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
   createTemplatesModule,
   disabledAiShortener,
   type AiShortener,
 } from "../modules/templates/index.js";
-import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
+import {
+  createAudienceModule,
+  type AudienceModule,
+  type AudienceNotifier,
+} from "../modules/audience/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createBotPipeline } from "./bot-pipeline.js";
 import { createTenantDirectory } from "./tenant-directory.js";
@@ -61,6 +68,7 @@ export interface WebhookServerApp {
   readonly address: string;
   readonly tenants: TenantsModule;
   readonly registry: BotRegistry;
+  readonly audience: AudienceModule;
 }
 
 export interface StartOptions {
@@ -219,6 +227,19 @@ export async function startWebhookServer(
       rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
+    const analytics = createAnalyticsModule({
+      db: database.db,
+      logger,
+      i18n,
+      channels: channels.api,
+      posts: posts.api,
+      tenantDirectory,
+      renderPostCard: (ctx, tenant, postNumber) => posts.renderPostCard(ctx, tenant, postNumber),
+    });
+    posts.registerPublishGate(analytics.publishGates[0]);
+    posts.registerContentTransformer(analytics.contentTransformers[0]);
+    posts.registerPostMenuContribution(analytics.menuContribution);
+    menuRegistry.add(analytics.menuSections);
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -241,6 +262,32 @@ export async function startWebhookServer(
       registerChannelCardSection: channels.registerChannelCardSection,
     });
     posts.registerRenderHooks(templates.renderHooks);
+    const media = createMediaModule({
+      db: database.db,
+      logger,
+      config: { mediaDir: config.mediaDir },
+      fileLimits: mediaFileLimits(config.telegramApiRoot),
+      mediaQueue,
+      rateLimiter,
+      getBotApi,
+      posts,
+      templates,
+      channels,
+      i18n,
+      getUserLocale: (telegramUserId) => tenantDirectory.getUserLocale(telegramUserId),
+      notifyUser: async (n) => {
+        await channels.api.notifyUsers(
+          n.botId,
+          [n.telegramUserId],
+          n.key,
+          n.params,
+          n.buttons ? { reply_markup: { inline_keyboard: n.buttons } } : undefined,
+        );
+      },
+    });
+    posts.registerPublishGate(media.publishGate);
+    posts.registerContentTransformer(media.contentTransformer);
+    posts.registerPostMenuContribution(media.menuContribution);
     menuRegistry.add(posts.menuSections);
 
     // Rights warnings reach tenant admins through the channels notifier.
@@ -261,9 +308,11 @@ export async function startWebhookServer(
       logger,
       notifier: audienceNotifier,
       botApi: getBotApi,
+      tenantDirectory,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     channels.registerChannelCardSection(audience.cardSection);
+    menuRegistry.add(audience.menuSections);
 
     // Module composers in index.md order: channels first, posts last.
     const pipeline = createBotPipeline({
@@ -272,7 +321,14 @@ export async function startWebhookServer(
       redis,
       tenants,
       publicComposers: [templates.publicComposer],
-      moduleComposers: [channels.composer, templates.composer, audience.composer, posts.composer],
+      moduleComposers: [
+        channels.composer,
+        templates.composer,
+        media.composer,
+        audience.composer,
+        analytics.composer,
+        posts.composer,
+      ],
     });
     registry.setInstaller(pipeline.install);
 
@@ -318,7 +374,7 @@ export async function startWebhookServer(
     }
     logger.info({ mode: updates.mode, activeBots }, "bots ready");
 
-    return { server, lifecycle, address, tenants, registry };
+    return { server, lifecycle, address, tenants, registry, audience };
   } catch (error) {
     logger.error({ err: error }, "webhook server failed to start");
     await lifecycle.shutdown("startup failed", 1);

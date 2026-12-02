@@ -9,6 +9,7 @@
 | Node.js | 24          | `devEngines` makes pnpm download Node 24 for project scripts even if the system Node differs |
 | pnpm    | 11          | `packageManager` pins the version                                                            |
 | Docker  | Compose v2+ | Local Postgres and Redis via `docker/compose.dev.yml`                                        |
+| ffmpeg  | 7.x         | Media tests and watermark/slideshow jobs; macOS: brew install ffmpeg                         |
 
 `docker compose -f docker/compose.dev.yml up -d` starts Postgres 17 on `127.0.0.1:5433` and Redis 7 on `127.0.0.1:6380`, matching `.env.example`.
 
@@ -34,7 +35,7 @@ Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty 
 | `TELEGRAM_API_ROOT`        | no       | `https://api.telegram.org`                 | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                                                                                                                                          |
 | `BOT_SEND_RATE_PER_SECOND` | no       | `25`                                       | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)                                                                                                                                 |
 | `RICH_MESSAGES_ENABLED`    | no       | `false`                                    | Offer rich messages as a long-post format                                                                                                                                                                         |
-| `MEDIA_DIR`                | no       | `/data/media`                              | Directory for link-preview images and processed media                                                                                                                                                             |
+| `MEDIA_DIR`                | no       | `/data/media`                              | Directory for media temp files, link-preview images and watermark cache                                                                                                                                           |
 | `BOT_TOKEN`                | no       | —                                          | Primary bot token from @BotFather. Without it no bot runs (WARN at startup). Required when `HOSTED_MODE=true`                                                                                                     |
 | `ADMIN_TELEGRAM_IDS`       | no       | —                                          | Comma-separated Telegram user ids of instance admins; the first one owns the instance. Empty: the first `/start` claims a self-hosted instance                                                                    |
 | `HOSTED_MODE`              | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                                                                  |
@@ -62,6 +63,16 @@ On `SIGTERM` or `SIGINT` each process closes its resources in reverse start orde
 | `posts`    | Notes, draft posts from private messages, scheduling, slot grids, publishing, pin/unpin/auto-delete, recurring posts, batch edits         |
 
 Module composers run in this order after the tenants composer: `channels`, later modules, and `posts` last. The `posts` composer ends with the capture handler: any private message from someone allowed to create posts becomes a draft.
+
+## Audience
+
+| Queue / job              | Job id                                 | Purpose                                                         |
+| ------------------------ | -------------------------------------- | --------------------------------------------------------------- |
+| `audience` / `welcome`   | `welcome-<subscriberId>-<position>`    | Sends one welcome message while the join-request window is open |
+| `audience` / `approve`   | `approve-<channelId>-<telegramUserId>` | Approves a join request immediately or after its delay          |
+| `audience` / `broadcast` | `broadcast-<broadcastId>`              | Sends a scheduled broadcast page by page                        |
+
+A join request's private `user_chat_id` is usable for about 5 minutes, so the first welcome is sent from the update path and delayed welcomes stop at the window boundary (a 10-second safety margin). Broadcasts read subscribers in pages of 500 users, claim one delivery row before every send, check cancellation every 100 users, and update the progress message at most every 3 seconds and only at 10% steps.
 
 ## Post Jobs and Statuses
 

@@ -3,3 +3,5 @@ allowBuilds:
   esbuild: true
   # Native msgpackr speed-up is optional for BullMQ; the pure JS fallback is used.
   msgpackr-extract: false
+  # Prebuilt @img/sharp-<platform> binaries are used; the install script only checks for them.
+  sharp: false

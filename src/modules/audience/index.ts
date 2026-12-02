@@ -14,7 +14,12 @@ import type {
   MenuSection,
 } from "../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type Clock } from "../../shared/index.js";
-import type { BotApiProvider, ChannelCardSection, ChannelsApi } from "../channels/index.js";
+import type {
+  BotApiProvider,
+  ChannelCardSection,
+  ChannelsApi,
+  TenantDirectory,
+} from "../channels/index.js";
 import type { PostsApi } from "../posts/index.js";
 import {
   registerChatMemberHandler,
@@ -27,6 +32,11 @@ import {
   createWelcomeConversation,
   WELCOME_CONVERSATION,
 } from "./handlers/welcome-conversation.js";
+import {
+  BROADCAST_CONVERSATION,
+  createBroadcastConversation,
+} from "./handlers/broadcast-conversation.js";
+import { registerBroadcastMenu } from "./handlers/broadcast-menu.js";
 import { audienceJobs } from "./jobs/index.js";
 import {
   createJoinRequestService,
@@ -38,11 +48,15 @@ import {
   type JoinSettingsService,
 } from "./services/join-settings-service.js";
 import { createSubscriberService, type SubscriberService } from "./services/subscriber-service.js";
+import { createBroadcastService, type BroadcastService } from "./services/broadcast-service.js";
 
 export type { AudienceNotifier } from "./services/join-request-service.js";
 export type { JoinRequestService } from "./services/join-request-service.js";
 export type { JoinSettingsService, JoinSettingsScreen } from "./services/join-settings-service.js";
 export type { SubscriberService } from "./services/subscriber-service.js";
+export type { BroadcastService } from "./services/broadcast-service.js";
+export type { BroadcastJobData } from "./jobs/broadcast-job.js";
+export type { BroadcastStatus, SendErrorClass } from "./models/broadcast.js";
 export {
   APPROVE_DELAY_PRESETS,
   isWithinWelcomeWindow,
@@ -63,6 +77,7 @@ export interface AudienceModuleDeps {
   readonly logger: Logger;
   readonly notifier: AudienceNotifier;
   readonly botApi: BotApiProvider;
+  readonly tenantDirectory: TenantDirectory;
   readonly clock?: Clock;
 }
 
@@ -70,6 +85,7 @@ export interface AudienceModule {
   readonly joinRequests: JoinRequestService;
   readonly subscribers: SubscriberService;
   readonly joinSettings: JoinSettingsService;
+  readonly broadcasts: BroadcastService;
   readonly composer: Composer<BotContext>;
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
@@ -112,6 +128,15 @@ export function createAudienceModule(deps: AudienceModuleDeps): AudienceModule {
     i18n: deps.i18n,
     logger,
   });
+  const broadcasts = createBroadcastService({
+    db: deps.db,
+    audienceQueue: deps.queues.audience,
+    channels: deps.channels,
+    posts: deps.posts,
+    tenantDirectory: deps.tenantDirectory,
+    logger,
+    clock: deps.clock,
+  });
 
   const composer = new Composer<BotContext>();
   registerJoinRequestHandler(composer, joinRequests);
@@ -129,7 +154,20 @@ export function createAudienceModule(deps: AudienceModuleDeps): AudienceModule {
       WELCOME_CONVERSATION,
     ),
   );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createBroadcastConversation({
+        i18n: deps.i18n,
+        broadcasts,
+        posts: deps.posts,
+        logger,
+        clock: deps.clock,
+      }),
+      BROADCAST_CONVERSATION,
+    ),
+  );
   registerJoinSettingsMenu(composer, { joinSettings, channels: deps.channels });
+  registerBroadcastMenu(composer, { broadcasts, channels: deps.channels });
 
   const cardSection: ChannelCardSection = {
     id: "audience",
@@ -146,6 +184,7 @@ export function createAudienceModule(deps: AudienceModuleDeps): AudienceModule {
     joinRequests,
     subscribers,
     joinSettings,
+    broadcasts,
     composer,
     jobs: audienceJobs({
       db: deps.db,
@@ -157,11 +196,22 @@ export function createAudienceModule(deps: AudienceModuleDeps): AudienceModule {
       notifier: deps.notifier,
       botApi: deps.botApi,
       i18n: deps.i18n,
+      tenantDirectory: deps.tenantDirectory,
       logger,
       clock: deps.clock,
     }),
     schedulers: [],
-    menuSections: [],
+    menuSections: [
+      {
+        id: "broadcasts",
+        order: 70,
+        labelKey: "audience-menu-broadcasts",
+        callback: encodeCallbackData("bc", 0, "l.0"),
+        visible: async (ctx) =>
+          ctx.tenant !== undefined &&
+          (await deps.channels.listChannelsWithPermission(ctx.tenant, "broadcast")).length > 0,
+      },
+    ],
     cardSection,
   };
 }

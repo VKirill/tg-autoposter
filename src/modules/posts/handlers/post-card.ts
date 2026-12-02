@@ -6,6 +6,11 @@ import type { TenantContext } from "../../../shared/index.js";
 import type { PostCard } from "../services/post-query-service.js";
 import { messageLink } from "../services/post-notifier.js";
 import type { PostHandlerDeps } from "./composer.js";
+import {
+  postViewOf,
+  type PostView,
+  type Translate as ContributionTranslate,
+} from "../services/publish-hooks.js";
 import { formatWhen } from "./format.js";
 import { ruleText } from "./repeat-menu.js";
 import {
@@ -102,10 +107,47 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
   return { inline_keyboard: rows };
 }
 
+function viewOfCard(card: PostCard): PostView | null {
+  if (!card.note || !card.post.noteId) return null;
+  return postViewOf(
+    { ...card.post, noteId: card.post.noteId },
+    card.note.content,
+    card.channel?.botId ?? "",
+  );
+}
+
+async function contributionLines(
+  deps: Pick<PostHandlerDeps, "publishHooks">,
+  view: PostView | null,
+  tenant: TenantContext,
+  t: ContributionTranslate,
+): Promise<string[]> {
+  if (!view || !deps.publishHooks) return [];
+  const lines: string[] = [];
+  for (const contribution of deps.publishHooks.menuContributions()) {
+    lines.push(...((await contribution.cardLines?.(view, tenant, t)) ?? []));
+  }
+  return lines;
+}
+
+async function contributionRows(
+  deps: Pick<PostHandlerDeps, "publishHooks">,
+  view: PostView | null,
+  tenant: TenantContext,
+  t: ContributionTranslate,
+): Promise<InlineKeyboardButton[][]> {
+  if (!view || !deps.publishHooks) return [];
+  const rows: InlineKeyboardButton[][] = [];
+  for (const contribution of deps.publishHooks.menuContributions()) {
+    for (const row of await contribution.buttons(view, tenant, t)) rows.push([...row]);
+  }
+  return rows;
+}
+
 /** Shows the card of post `number` in the pressed message (or a new one). */
 export async function renderPostCard(
   ctx: BotContext,
-  deps: Pick<PostHandlerDeps, "queries" | "hooks">,
+  deps: Pick<PostHandlerDeps, "queries" | "hooks" | "publishHooks">,
   tenant: TenantContext,
   number: number,
 ): Promise<void> {
@@ -130,10 +172,14 @@ export async function renderPostCard(
         locale: ctx.locale,
       })
     : [];
-  const text = [cardText(ctx, card), ...extra].join("\n");
+  const view = viewOfCard(card);
+  const translate: ContributionTranslate = (key, params) => ctx.t(key, params);
+  const contributionText = await contributionLines(deps, view, tenant, translate);
+  const contributionButtons = await contributionRows(deps, view, tenant, translate);
+  const text = [cardText(ctx, card), ...extra, ...contributionText].join("\n");
   const keyboard = cardKeyboard(ctx, card);
   await showMenu(ctx, text, {
-    inline_keyboard: [...keyboard.inline_keyboard, ...menuRows],
+    inline_keyboard: [...keyboard.inline_keyboard, ...menuRows, ...contributionButtons],
   });
 }
 

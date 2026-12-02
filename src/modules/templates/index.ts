@@ -36,6 +36,10 @@ import {
   type InteractionService,
 } from "./services/interaction-service.js";
 import { createTemplateService, type TemplateService } from "./services/template-service.js";
+import {
+  createWatermarkSettingsService,
+  type WatermarkSettingsService,
+} from "./services/watermark-settings-service.js";
 
 export type {
   TemplateButton,
@@ -45,6 +49,12 @@ export type {
   WatermarkValue,
 } from "./models/template-values.js";
 export { WATERMARK_POSITIONS } from "./models/template-values.js";
+export {
+  validateWatermarkSettings,
+  watermarkSettingsHash,
+  type WatermarkSettings,
+} from "./models/watermark-settings.js";
+export type { WatermarkSettingsService } from "./services/watermark-settings-service.js";
 export type { InteractionService, InteractionStats } from "./services/interaction-service.js";
 export type { TemplateService, TemplateState } from "./services/template-service.js";
 
@@ -106,6 +116,7 @@ export interface TemplatesModule {
   readonly services: {
     readonly templates: TemplateService;
     readonly interactions: InteractionService;
+    readonly watermarks: WatermarkSettingsService;
   };
   /** Members only: installed after the access gate, right after the channels composer. */
   readonly composer: Composer<BotContext>;
@@ -183,8 +194,14 @@ export function createTemplatesModule(deps: TemplatesModuleDeps): TemplatesModul
     logger,
     captionLimit: (post) => captionLimit(post),
   });
+  const watermarks = createWatermarkSettingsService({
+    db: deps.db,
+    channels: deps.channels,
+    logger,
+  });
   const composer = createTemplatesComposer({
     templates,
+    watermarks,
     channels: deps.channels,
     posts: deps.posts,
     interactions,
@@ -228,7 +245,7 @@ export function createTemplatesModule(deps: TemplatesModuleDeps): TemplatesModul
   };
   logger.debug("templates module ready");
   return {
-    services: { templates, interactions },
+    services: { templates, interactions, watermarks },
     composer,
     publicComposer,
     renderHooks,

@@ -28,3 +28,33 @@ audience-welcome-delay = ⏱ Delay: { $delay }
 audience-rights-missing = The bot lacks rights in the channel: { $rights }.
 audience-rights-warning = ⚠️ “{ $title }”: the bot cannot approve requests — missing “Invite users” right.
 audience-start-subscribed = Done! The bot can now send you news from “{ $title }”.
+audience-menu-broadcasts = 📣 Broadcasts
+audience-broadcast-list = Broadcasts:
+audience-broadcast-list-item = #{ $number } · { $status } · { $sent }/{ $total }
+audience-broadcast-new = ➕ New broadcast
+audience-broadcast-send-content = Send the message to broadcast.
+audience-broadcast-album-unsupported = Albums are not supported in broadcasts: send one message.
+audience-broadcast-choose-channels = Who gets it? Subscribers of the selected channels: { $count }.
+audience-broadcast-empty = The selected channels have no subscribers the bot can message.
+audience-broadcast-choose-time = When to send? Tap “Now” or type a date such as “26.11 11:00”.
+audience-broadcast-now = 🚀 Now
+audience-broadcast-confirm = Broadcast #{ $number }: { $count } recipients, { $when }. Start?
+audience-broadcast-scheduled = 🗓 Broadcast #{ $number } scheduled for { $when }.
+audience-broadcast-time-past = That time has passed. Choose a future time.
+audience-broadcast-progress = 📣 Broadcast #{ $number }: { $processed } of { $total } ({ $percent }%)
+audience-broadcast-report = ✅ Broadcast #{ $number } finished in { $duration }.
+    Delivered: { $sent } · Blocked the bot: { $blocked } · Unreachable: { $unreachable } · Errors: { $failed } · Unknown: { $unknown }
+audience-broadcast-cancel = ⏹ Stop
+audience-broadcast-cancel-confirm = Stop broadcast #{ $number }?
+audience-broadcast-cancelled = ⏹ Broadcast #{ $number } stopped: { $sent } sent.
+audience-broadcast-failed = ❌ Broadcast #{ $number } stopped by an error. Sent: { $sent }.
+audience-broadcast-status-draft = draft
+audience-broadcast-status-scheduled = scheduled
+audience-broadcast-status-sending = sending
+audience-broadcast-status-done = done
+audience-broadcast-status-cancelled = stopped
+audience-broadcast-status-failed = failed
+audience-broadcast-card = Broadcast #{ $number }
+    Status: { $status }
+    Sent: { $sent }/{ $total }
+    Time: { $when }

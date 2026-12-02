@@ -27,6 +27,7 @@ import { postEventRepository } from "../repositories/post-event-repository.js";
 import { postRepository, type PostPatch } from "../repositories/post-repository.js";
 import type { PostEventDetails, PostRow } from "../schema.js";
 import type { PostFollowUps } from "../services/follow-ups.js";
+import type { PublishHooks, PostView } from "../services/publish-hooks.js";
 import {
   identityRenderHooks,
   renderInputFor,
@@ -54,6 +55,10 @@ export interface PublishJobDeps {
   readonly clock: Clock;
   /** Template rendering (Task 31); identity when absent. */
   readonly hooks?: RenderHooksRef;
+  /** Publish gates, content transformers and menu contributions (Task 36). */
+  readonly publishHooks?: PublishHooks;
+  /** System access to the post view before the locking transaction. */
+  readonly loadPostView?: (postId: string) => Promise<PostView | null>;
 }
 
 /** A job that finds `publish_at` this far ahead lost a race with a reschedule. */
@@ -155,7 +160,14 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       post: PostRow,
       channel: ChannelView | null,
       code: string,
-      options: { notify?: boolean; messageIds?: number[] } = {},
+      options: {
+        notify?: boolean;
+        messageIds?: number[];
+        messageKey?: string;
+        messageParams?: Readonly<Record<string, string | number | boolean>>;
+        eventType?: PostEventType;
+        eventDetails?: PostEventDetails;
+      } = {},
     ): Promise<PublishResult> {
       await update(
         post.id,
@@ -165,16 +177,30 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           lastErrorAt: clock.now(),
           ...(options.messageIds ? { messageIds: options.messageIds } : {}),
         },
-        { type: "failed", details: { code } },
+        {
+          type: options.eventType ?? "failed",
+          details: { code, ...(options.eventDetails ?? {}) },
+        },
       );
       log.warn({ code }, "post publish failed");
       if (channel && options.notify !== false) {
+        const customParams = Object.fromEntries(
+          Object.entries(options.messageParams ?? {}).map(([key, value]) => [
+            key,
+            typeof value === "boolean" ? String(value) : value,
+          ]),
+        );
         await deps.notifier.notifyEditor(
           post,
           channel,
-          "posts-failed",
-          { number: post.number, channel: channel.title },
-          { keyParams: { reason: `posts-fail-${code}` } },
+          options.messageKey ?? "posts-failed",
+          {
+            number: post.number,
+            postNo: post.number,
+            channel: channel.title,
+            ...customParams,
+          },
+          options.messageKey ? {} : { keyParams: { reason: `posts-fail-${code}` } },
         );
       }
       return { status: "failed", code };
@@ -205,6 +231,45 @@ export function createPublishProcessor(deps: PublishJobDeps) {
     }
 
     try {
+      // Publish gates run before the row is locked; a waiting gate defers without an attempt.
+      const gateView = deps.loadPostView ? await deps.loadPostView(postId) : null;
+      if (gateView?.status === "scheduled" && deps.publishHooks) {
+        const gate = await deps.publishHooks.runGates({ post: gateView, phase: "publish" });
+        log.debug({ state: gate.state, phase: "publish" }, "publish gate result");
+        if (gate.state === "blocked") {
+          const post = await postRepository.findPostByIdForJob(db, postId);
+          if (!post) return { status: "missing" };
+          const channel = post.channelId
+            ? await channels.getChannel({ tenantId: post.tenantId }, post.channelId)
+            : null;
+          return fail(post, channel, gate.code, {
+            messageKey: gate.messageKey,
+            messageParams: gate.params ?? {},
+            eventType: "gate_blocked",
+          });
+        }
+        if (gate.state === "wait") {
+          const gateWaits = job.data.gateWaits ?? 0;
+          if (gateWaits >= 10) {
+            const post = await postRepository.findPostByIdForJob(db, postId);
+            if (!post) return { status: "missing" };
+            const channel = post.channelId
+              ? await channels.getChannel({ tenantId: post.tenantId }, post.channelId)
+              : null;
+            return fail(post, channel, "publish_gate_timeout", {
+              messageKey: "posts-publish-gate-timeout",
+            });
+          }
+          const nextWaits = gateWaits + 1;
+          await job.updateData({ ...job.data, gateWaits: nextWaits });
+          log.warn(
+            { gateWaits: nextWaits, reasonCode: gate.reasonCode },
+            "publish deferred by gate",
+          );
+          return await deferJob(job, token, 60_000);
+        }
+      }
+
       // Tx 1: decide whether this job should send at all.
       const first = await db.transaction(async (tx) => {
         const post = await postRepository.findPostByIdForUpdate(tx, postId);
@@ -297,6 +362,23 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         return fail(post, channel, "render_failed");
       }
 
+      let contentToSend = rendered.value.content;
+      if (gateView && deps.publishHooks) {
+        contentToSend = await deps.publishHooks.applyContentTransformers({
+          post: gateView,
+          content: contentToSend,
+        });
+        if (
+          hasBlockingIssues(
+            validate(contentToSend, { longFormat: post.options.longFormat ?? "none" }),
+          )
+        ) {
+          return fail(post, channel, "content_invalid_after_hooks", {
+            messageKey: "posts-publish-content-invalid",
+          });
+        }
+      }
+
       const decision = await deps.rateLimiter.acquire(
         channel.botId,
         channel.telegramChatId,
@@ -326,7 +408,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         messageIds = await executeSendPlan(
           handle.api,
           channel.telegramChatId,
-          toSendPlan(rendered.value.content, post.options, {
+          toSendPlan(contentToSend, post.options, {
             inlineKeyboard: rendered.value.keyboard,
           }),
         );

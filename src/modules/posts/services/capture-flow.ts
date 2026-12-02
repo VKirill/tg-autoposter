@@ -98,6 +98,7 @@ export function createCaptureFlow(deps: CaptureFlowDeps): CaptureFlow {
         channel: loaded?.channel ?? null,
         issues: created.issues,
         locale,
+        tenant,
       });
       return { outcome: "draft", postId: created.post.id };
     },
@@ -111,6 +112,7 @@ export function createCaptureFlow(deps: CaptureFlowDeps): CaptureFlow {
         channel: loaded.channel,
         issues: validate(loaded.note.content),
         locale,
+        tenant,
       });
       return true;
     },

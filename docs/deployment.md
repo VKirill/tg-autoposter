@@ -6,7 +6,7 @@ Staging runs on the OVH server as a Docker Compose stack behind Angie. Deploys g
 
 ## Docker Image
 
-`docker/Dockerfile` builds one image on `node:24-slim` for every role. It installs dependencies with the locked pnpm version, compiles TypeScript, keeps only production dependencies and runs as the non-root `node` user. The `APP_VERSION` build argument becomes the version reported by `/healthz`.
+`docker/Dockerfile` builds one image on `node:24-trixie-slim` for every role. The runtime image contains ffmpeg 7.x and the DejaVu fonts used by watermark and slideshow jobs. It installs dependencies with the locked pnpm version, compiles TypeScript, keeps only production dependencies and runs as the non-root `node` user. The `APP_VERSION` build argument becomes the version reported by `/healthz`.
 
 | Command                            | Role                       |
 | ---------------------------------- | -------------------------- |
@@ -22,16 +22,16 @@ Staging runs on the OVH server as a Docker Compose stack behind Angie. Deploys g
 docker compose -f docker/compose.yml --env-file .env up -d
 ```
 
-| Service            | Details                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `postgres`         | `postgres:17`, named volume, `pg_isready` healthcheck, no host port                                                             |
-| `redis`            | `redis:7-alpine` with AOF and `noeviction` (BullMQ requirement), named volume, no host port                                     |
-| `migrate`          | Builds the shared app image; runs once after Postgres is healthy; app services wait for it to succeed                           |
-| `webhook-server`   | `127.0.0.1:${HTTP_HOST_PORT:-3460}` → 3000, healthcheck on `/readyz`                                                            |
-| `worker`           | Starts after `migrate` and a healthy Redis                                                                                      |
-| `telegram-bot-api` | Local Bot API Server, only with `--profile local-bot-api`; needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org |
+| Service            | Details                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres`         | `postgres:17`, named volume, `pg_isready` healthcheck, no host port                                                                                                              |
+| `redis`            | `redis:7-alpine` with AOF and `noeviction` (BullMQ requirement), named volume, no host port                                                                                      |
+| `migrate`          | Builds the shared app image; runs once after Postgres is healthy; app services wait for it to succeed                                                                            |
+| `webhook-server`   | `127.0.0.1:${HTTP_HOST_PORT:-3460}` → 3000, healthcheck on `/readyz`; mounts `media-data` at `/data/media` and the Local Bot API volume read-only at `/var/lib/telegram-bot-api` |
+| `worker`           | Starts after `migrate` and a healthy Redis; mounts `media-data` at `/data/media` and the Local Bot API volume read-only at `/var/lib/telegram-bot-api`                           |
+| `telegram-bot-api` | `aiogram/telegram-bot-api:10.5`, only with `--profile local-bot-api`; needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org                                       |
 
-The named volume `media-data` is mounted at `/data/media` in `webhook-server` and `worker` for link-preview images and processed media.
+The named volume `media-data` is mounted at `/data/media` in `webhook-server` and `worker` for media temp files, link-preview images and the watermark cache. Both app services also mount `telegram-bot-api-data` read-only at `/var/lib/telegram-bot-api`, the same path the pinned Local Bot API container uses, so absolute `file_path` values resolve inside the app containers.
 
 App services read `../.env` (relative to `docker/`; override with `APP_ENV_FILE`). Inside the stack, `DATABASE_URL` points to `postgres:5432` and `REDIS_URL` to `redis:6379`. Every service uses the `json-file` log driver capped at 10 MB × 5 files.
 

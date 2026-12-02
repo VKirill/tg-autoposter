@@ -79,6 +79,20 @@ describe("fetchTelegramFile", () => {
     expect((error as TelegramFileTooBigError).code).toBe("file_too_big_cloud");
   });
 
+  it("refuses a known size above the limit", async () => {
+    server = await startFileServer({ filePath: "photos/file.jpg", fileSize: 5 });
+    const api = new Api(TOKEN, { apiRoot: server.apiRoot });
+
+    const error = await fetchTelegramFile(api, "file-id", path.join(tmpdir(), "x.jpg"), {
+      maxBytes: MAX_BYTES,
+      apiRoot: server.apiRoot,
+      knownSizeBytes: MAX_BYTES + 1,
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(TelegramFileTooBigError);
+    expect((error as TelegramFileTooBigError).fileSize).toBe(MAX_BYTES + 1);
+  });
+
   it("aborts a streamed body above the limit and removes the part file", async () => {
     server = await startFileServer({
       filePath: "photos/file.jpg",

@@ -3,6 +3,7 @@ import { and, asc, eq, getTableColumns, gt, sql } from "drizzle-orm";
 import type { DbOrTx } from "../../../infrastructure/db/index.js";
 import type { ChannelKind, DeactivationReason } from "../models/channel-kind.js";
 import type { BotRightsSnapshot } from "../models/channel-rights.js";
+import type { ChannelSettings } from "../models/channel-settings.js";
 import { channels, type ChannelRow } from "../schema.js";
 
 export interface UpsertChannelInput {
@@ -57,6 +58,16 @@ export const channelRepository = {
       .select()
       .from(channels)
       .where(and(eq(channels.tenantId, tenantId), eq(channels.id, id)));
+    return row ?? null;
+  },
+
+  /** Locks a channel row for a settings update inside the caller's transaction. */
+  async findByIdForUpdate(db: DbOrTx, tenantId: string, id: string): Promise<ChannelRow | null> {
+    const [row] = await db
+      .select()
+      .from(channels)
+      .where(and(eq(channels.tenantId, tenantId), eq(channels.id, id)))
+      .for("update");
     return row ?? null;
   },
 
@@ -175,6 +186,19 @@ export const channelRepository = {
         settings: sql`${channels.settings} || ${JSON.stringify(patch)}::jsonb`,
         updatedAt: new Date(),
       })
+      .where(and(eq(channels.tenantId, tenantId), eq(channels.id, id)));
+  },
+
+  /** Replaces the whole settings object after a locked read/merge in the service. */
+  async replaceSettings(
+    db: DbOrTx,
+    tenantId: string,
+    id: string,
+    settings: ChannelSettings,
+  ): Promise<void> {
+    await db
+      .update(channels)
+      .set({ settings, updatedAt: new Date() })
       .where(and(eq(channels.tenantId, tenantId), eq(channels.id, id)));
   },
 };

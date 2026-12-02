@@ -16,6 +16,7 @@ import type { LifecycleService } from "../services/lifecycle-service.js";
 import type { PreviewService } from "../services/preview-service.js";
 import type { RepeatService } from "../services/repeat-service.js";
 import type { RenderHooksRef } from "../services/render-hooks.js";
+import type { PublishHooks } from "../services/publish-hooks.js";
 import type { BatchService } from "../services/batch-service.js";
 import type { ScheduleService } from "../services/schedule-service.js";
 import type { SlotService } from "../services/slot-service.js";
@@ -71,6 +72,8 @@ export interface PostHandlerDeps {
   readonly logger: Logger;
   /** Template hooks: extra post card lines (Task 31). */
   readonly hooks?: RenderHooksRef;
+  /** Media/analytics additions to post menus and cards (Task 36). */
+  readonly publishHooks?: PublishHooks;
   /** `🗓 /postN запланирован на …` for a scheduled post. */
   scheduledText(
     locale: Locale,

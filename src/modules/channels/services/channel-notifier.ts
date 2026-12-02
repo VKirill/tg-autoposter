@@ -13,6 +13,8 @@ export type NotifyButton =
 
 export interface NotifyExtra {
   readonly buttons?: readonly (readonly NotifyButton[])[];
+  /** Already localized raw keyboard for modules that compose custom buttons. */
+  readonly reply_markup?: { readonly inline_keyboard: InlineKeyboardButton[][] };
   /**
    * Params whose values are locale keys, translated for each recipient (e.g. a
    * role name). A list of keys is translated and joined with ", ".
@@ -83,7 +85,11 @@ export function createChannelNotifier(deps: {
       await api.sendMessage(
         userId,
         deps.i18n.t(locale, key, { ...params, ...translated }),
-        keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {},
+        extra?.reply_markup
+          ? { reply_markup: extra.reply_markup }
+          : keyboard
+            ? { reply_markup: { inline_keyboard: keyboard } }
+            : {},
       );
       log.debug({ botId, userId, key }, "notification sent");
     } catch (error) {

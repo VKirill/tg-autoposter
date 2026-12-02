@@ -21,6 +21,7 @@ export interface InsertPostInput {
 export interface PostPatch {
   noteId: string | null;
   channelId: string | null;
+  kind: PostKind;
   status: PostStatus;
   publishAt: Date | null;
   publishedAt: Date | null;

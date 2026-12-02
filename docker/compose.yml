@@ -1,0 +1,120 @@
+# Staging / production stack. Run from the repository root:
+#   docker compose -f docker/compose.yml --env-file .env up -d
+# `--env-file .env` feeds ${...} interpolation; app services read ../.env (override with APP_ENV_FILE).
+name: tg-autoposter
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: tg-autoposter-app:${IMAGE_TAG:-latest}
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+    args:
+      APP_VERSION: ${APP_VERSION:-dev}
+  env_file: ${APP_ENV_FILE:-../.env}
+  environment:
+    NODE_ENV: production
+    APP_VERSION: ${APP_VERSION:-dev}
+    HTTP_HOST: 0.0.0.0
+    HTTP_PORT: "3000"
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ requires noeviction; AOF keeps delayed jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/apps/migrate.js"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  webhook-server:
+    <<: *app
+    command: ["node", "dist/apps/webhook-server.js"]
+    ports:
+      - "127.0.0.1:${HTTP_HOST_PORT:-3460}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["node", "dist/apps/worker.js"]
+    # The worker has no HTTP server; disable the image's HTTP healthcheck.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Local Bot API Server for files up to 2000 MB. Needs an app from my.telegram.org:
+  #   docker compose -f docker/compose.yml --env-file .env --profile local-bot-api up -d
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    profiles: ["local-bot-api"]
+    environment:
+      # Not marked required: compose interpolates all services, even inactive profiles.
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_LOCAL: "1"
+    volumes:
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres-data:
+  redis-data:
+  telegram-bot-api-data:

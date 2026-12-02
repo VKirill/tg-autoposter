@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+
+import { REDACTED, REDACT_PATHS, childLogger, createLogger, redactUrl } from "./logger.js";
+
+const SECRET = "123456:AAE-very-secret-token";
+
+function captureLogger(level = "debug") {
+  const lines: Record<string, unknown>[] = [];
+  const destination = {
+    write(chunk: string) {
+      lines.push(JSON.parse(chunk) as Record<string, unknown>);
+    },
+  };
+  const logger = createLogger({ level, version: "test-sha", destination });
+  return { logger, lines };
+}
+
+describe("createLogger", () => {
+  it("writes structured JSON with service, version, level label and ISO time", () => {
+    const { logger, lines } = captureLogger();
+    logger.info({ tenantId: "t1" }, "hello");
+
+    expect(lines).toHaveLength(1);
+    const [line] = lines;
+    expect(line).toMatchObject({
+      level: "info",
+      service: "tg-autoposter",
+      version: "test-sha",
+      tenantId: "t1",
+      msg: "hello",
+    });
+    expect(new Date(String(line?.time)).toISOString()).toBe(line?.time);
+  });
+
+  it("respects the configured level", () => {
+    const { logger, lines } = captureLogger("warn");
+    logger.info("hidden");
+    logger.warn("shown");
+    expect(lines.map((line) => line.msg)).toEqual(["shown"]);
+  });
+
+  it("redacts every listed top-level field", () => {
+    const { logger, lines } = captureLogger();
+    const topLevel = REDACT_PATHS.filter((path) => /^[a-zA-Z]+$/.test(path));
+    logger.info(Object.fromEntries(topLevel.map((key) => [key, SECRET])), "top-level");
+
+    const [line] = lines;
+    for (const key of topLevel) {
+      expect(line?.[key], key).toBe(REDACTED);
+    }
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+  });
+
+  it("redacts the same fields one level deep", () => {
+    const { logger, lines } = captureLogger();
+    logger.info(
+      {
+        bot: { token: SECRET, botToken: SECRET, secret: SECRET },
+        post: { text: SECRET, caption: SECRET },
+        user: { password: SECRET, initData: SECRET },
+        order: { payment: { amount: 100 } },
+        headers: { authorization: `Bearer ${SECRET}` },
+        req: {
+          headers: {
+            authorization: `Bearer ${SECRET}`,
+            "x-telegram-bot-api-secret-token": SECRET,
+          },
+        },
+      },
+      "nested",
+    );
+
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+    expect(JSON.stringify(lines)).not.toContain('"amount"');
+    expect(lines[0]).toMatchObject({
+      bot: { token: REDACTED, botToken: REDACTED, secret: REDACTED },
+      post: { text: REDACTED, caption: REDACTED },
+      headers: { authorization: REDACTED },
+    });
+  });
+
+  it("serializes errors under err", () => {
+    const { logger, lines } = captureLogger();
+    logger.error({ err: new Error("boom") }, "failed");
+    expect(lines[0]?.err).toMatchObject({ type: "Error", message: "boom" });
+  });
+});
+
+describe("childLogger", () => {
+  it("binds correlation fields and drops undefined ones", () => {
+    const { logger, lines } = captureLogger();
+    childLogger(logger, { tenantId: "t1", botId: undefined, jobId: "j1", queue: "system" }).info(
+      "child",
+    );
+    expect(lines[0]).toMatchObject({ tenantId: "t1", jobId: "j1", queue: "system" });
+    expect(lines[0]).not.toHaveProperty("botId");
+  });
+});
+
+describe("redactUrl", () => {
+  it("removes query strings and webhook secrets", () => {
+    expect(redactUrl("/healthz")).toBe("/healthz");
+    expect(redactUrl("/readyz?verbose=1")).toBe("/readyz");
+    expect(redactUrl(`/webhook/42/${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
+    expect(redactUrl(`/webhook/42/${SECRET}?token=${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
+  });
+});

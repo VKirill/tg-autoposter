@@ -1,0 +1,86 @@
+[← Development](development.md) · [Back to README](../README.md)
+
+# Deployment
+
+Staging runs on the OVH server as a Docker Compose stack behind Angie. Deploys go only through GitHub Actions: a push to `main` runs CI and then deploys.
+
+## Docker Image
+
+`docker/Dockerfile` builds one image on `node:24-slim` for every role. It installs dependencies with the locked pnpm version, compiles TypeScript, keeps only production dependencies and runs as the non-root `node` user. The `APP_VERSION` build argument becomes the version reported by `/healthz`.
+
+| Command                            | Role                       |
+| ---------------------------------- | -------------------------- |
+| `node dist/apps/webhook-server.js` | Default; HTTP on port 3000 |
+| `node dist/apps/worker.js`         | BullMQ worker              |
+| `node dist/apps/migrate.js`        | One-shot migrations        |
+
+## Compose Stack
+
+`docker/compose.yml` (project `tg-autoposter`), run from the repository root:
+
+```bash
+docker compose -f docker/compose.yml --env-file .env up -d
+```
+
+| Service            | Details                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres`         | `postgres:17`, named volume, `pg_isready` healthcheck, no host port                                                             |
+| `redis`            | `redis:7-alpine` with AOF and `noeviction` (BullMQ requirement), named volume, no host port                                     |
+| `migrate`          | Runs once after Postgres is healthy; app services wait for it to succeed                                                        |
+| `webhook-server`   | `127.0.0.1:${HTTP_HOST_PORT:-3460}` → 3000, healthcheck on `/readyz`                                                            |
+| `worker`           | Starts after `migrate` and a healthy Redis                                                                                      |
+| `telegram-bot-api` | Local Bot API Server, only with `--profile local-bot-api`; needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from my.telegram.org |
+
+App services read `../.env` (relative to `docker/`; override with `APP_ENV_FILE`). Inside the stack, `DATABASE_URL` points to `postgres:5432` and `REDIS_URL` to `redis:6379`. Every service uses the `json-file` log driver capped at 10 MB × 5 files.
+
+## Staging on OVH
+
+| Item             | Value                                                                                                                                                                                                          |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory        | `/home/ubuntu/apps/tools/tg-autoposter`                                                                                                                                                                        |
+| Environment file | `.env` in that directory, mode 600; source of truth is `bb env-catalog` entry `TG_AUTOPOSTER_STAGING_ENV`                                                                                                      |
+| Host port        | `127.0.0.1:3460`                                                                                                                                                                                               |
+| Public URL       | `https://tg.vechkasov.ru` (DNS A record at REG.RU, points directly to OVH)                                                                                                                                     |
+| Reverse proxy    | Angie site `/etc/angie/sites-available/tg.vechkasov.ru.conf`, template in `docker/angie/tg.vechkasov.ru.conf`                                                                                                  |
+| TLS              | Angie built-in ACME client `le_tg_autoposter` (Let's Encrypt), renewed by Angie                                                                                                                                |
+| Runner           | Repo-scoped self-hosted runner `ovh-linux` (labels `ovh-linux`, `tg-autoposter`), user `ubuntu`, service `actions.runner.VKirill-tg-autoposter.ovh-linux` in `/home/ubuntu/tools/actions-runner-tg-autoposter` |
+
+The Angie site keeps `/webhook/` requests out of the access log because their paths carry per-bot secrets. After editing the site, validate with `sudo angie -t` before `sudo systemctl reload angie`.
+
+To restore a lost `.env`, write the value of `TG_AUTOPOSTER_STAGING_ENV` to `/home/ubuntu/apps/tools/tg-autoposter/.env` with mode 600. Never print it.
+
+## CI/CD Pipeline
+
+| Workflow                       | Trigger                             | Runs on                       | Steps                                                                                                                                                 |
+| ------------------------------ | ----------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/ci.yml`     | pull request, push, `workflow_call` | GitHub-hosted `ubuntu-latest` | install, lint, typecheck, format check, unit tests, integration tests with Postgres and Redis service containers; Docker build and Compose validation |
+| `.github/workflows/deploy.yml` | push to `main`, manual dispatch     | CI, then the OVH runner       | `deploy/deploy.sh` with `APP_VERSION` set to the commit SHA                                                                                           |
+
+CI never runs on the self-hosted runner, so fork pull requests cannot reach OVH. The deploy job runs only for `main` of this repository, one deploy at a time. Branch protection on `main` requires both CI jobs; workflows from outside contributors need approval; the default `GITHUB_TOKEN` is read-only.
+
+## Deploy Flow and Rollback
+
+`deploy/deploy.sh` prints a timestamped line per step:
+
+1. Sync the checkout into the deploy directory (`.env` and `.deployed-version` are kept).
+2. Tag the running image `tg-autoposter-app:latest` as `:previous`.
+3. Build the new image with `APP_VERSION=<sha>`.
+4. `docker compose up -d`; `migrate` runs before the app services.
+5. Wait up to 60 s for `http://127.0.0.1:3460/readyz`.
+6. Fetch `https://tg.vechkasov.ru/healthz` and compare `version` with the SHA.
+7. On success, record the SHA in `.deployed-version`.
+
+If any step from the build on fails, the script prints the last 100 log lines of the stack, retags `:previous` as `:latest`, starts it again with the previous version and fails the job. Migrations are not reverted, so keep them backward compatible with the previous release.
+
+Manual redeploy: run the **Deploy** workflow from the Actions tab on `main`.
+
+## Monitoring
+
+- `GET /healthz` — liveness and the deployed version
+- `GET /readyz` — Postgres and Redis reachability; the container healthcheck uses it
+- `docker compose -p tg-autoposter -f docker/compose.yml --env-file .env logs -f` in the deploy directory
+
+## See Also
+
+- [Development](development.md) — environment variables, logging and tests
+- [README](../README.md) — quick start and health endpoints

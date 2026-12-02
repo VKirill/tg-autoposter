@@ -1,0 +1,84 @@
+import { Worker } from "bullmq";
+import type { Job, Processor, WorkerOptions } from "bullmq";
+import type { Redis } from "ioredis";
+
+import type { Logger } from "../logger/index.js";
+import { STALLED_INTERVAL_MS } from "./job-defaults.js";
+import type { QueueName } from "./queue-names.js";
+
+export interface CreateWorkerOptions<DataType, ResultType> {
+  readonly queue: QueueName;
+  readonly processor: Processor<DataType, ResultType>;
+  readonly connection: Redis;
+  readonly logger: Logger;
+  readonly concurrency?: number;
+  readonly workerOptions?: Omit<WorkerOptions, "connection" | "concurrency" | "autorun">;
+}
+
+export interface ManagedWorker<DataType = unknown, ResultType = unknown> {
+  readonly worker: Worker<DataType, ResultType>;
+  /** Waits for active jobs to finish (graceful) and closes the worker. */
+  close(): Promise<void>;
+}
+
+/** Job fields safe to log; job.data is never logged. */
+function jobFields(job: Job | undefined) {
+  if (!job) return {};
+  return {
+    jobId: job.id,
+    name: job.name,
+    attempt: job.attemptsMade + 1,
+  };
+}
+
+function durationMs(job: Job | undefined): number | undefined {
+  if (!job?.processedOn || !job.finishedOn) return undefined;
+  return job.finishedOn - job.processedOn;
+}
+
+/** Wraps `new Worker` with lifecycle logging and a graceful close. */
+export function createWorker<DataType, ResultType>(
+  options: CreateWorkerOptions<DataType, ResultType>,
+): ManagedWorker<DataType, ResultType> {
+  const concurrency = options.concurrency ?? 1;
+  const logger = options.logger.child({ queue: options.queue });
+
+  const worker = new Worker<DataType, ResultType>(options.queue, options.processor, {
+    stalledInterval: STALLED_INTERVAL_MS,
+    ...options.workerOptions,
+    connection: options.connection,
+    concurrency,
+    autorun: true,
+  });
+
+  worker.on("ready", () => logger.info({ concurrency }, "worker started"));
+  worker.on("active", (job) => logger.debug(jobFields(job), "job active"));
+  // After completion BullMQ has already counted the finished attempt.
+  worker.on("completed", (job) =>
+    logger.debug(
+      { ...jobFields(job), attempt: job.attemptsMade, durationMs: durationMs(job) },
+      "job completed",
+    ),
+  );
+  worker.on("failed", (job, error) => {
+    const attempts = job?.opts.attempts ?? 1;
+    const attemptsMade = job?.attemptsMade ?? attempts;
+    const fields = { ...jobFields(job), attempt: attemptsMade, attempts, err: error };
+    if (attemptsMade < attempts) {
+      logger.warn(fields, "job failed, will retry");
+    } else {
+      logger.error(fields, "job failed permanently");
+    }
+  });
+  worker.on("stalled", (jobId) => logger.warn({ jobId }, "job stalled"));
+  worker.on("error", (error) => logger.error({ err: error }, "worker error"));
+
+  return {
+    worker,
+    async close() {
+      logger.info("worker closing");
+      await worker.close();
+      logger.info("worker closed");
+    },
+  };
+}

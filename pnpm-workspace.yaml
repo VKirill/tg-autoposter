@@ -1,0 +1,5 @@
+allowBuilds:
+  # esbuild (tsx, vitest, drizzle-kit) only verifies its platform binary on install.
+  esbuild: true
+  # Native msgpackr speed-up is optional for BullMQ; the pure JS fallback is used.
+  msgpackr-extract: false

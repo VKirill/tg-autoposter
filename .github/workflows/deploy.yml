@@ -1,0 +1,40 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deploys run one at a time and are never cancelled half-way.
+concurrency:
+  group: deploy-tg-autoposter
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to OVH staging
+    needs: ci
+    # Only main of this repository ever reaches the self-hosted runner.
+    if: github.repository == 'VKirill/tg-autoposter' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, ovh-linux, tg-autoposter]
+    environment:
+      name: staging
+      url: https://tg.vechkasov.ru/healthz
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Deploy
+        run: bash deploy/deploy.sh
+        env:
+          APP_VERSION: ${{ github.sha }}
+          DEPLOY_DIR: /home/ubuntu/apps/tools/tg-autoposter
+          PUBLIC_URL: https://tg.vechkasov.ru

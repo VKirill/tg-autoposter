@@ -1,0 +1,11 @@
+dist/
+coverage/
+pnpm-lock.yaml
+drizzle/meta/
+.ai-factory/
+.claude/
+.bb/
+PLAN.md
+AGENTS.md
+CLAUDE.md
+skills-lock.json

@@ -1,0 +1,46 @@
+# Local development and integration tests: only Postgres and Redis, bound to 127.0.0.1.
+#   docker compose -f docker/compose.dev.yml up -d
+# Matches DATABASE_URL and REDIS_URL in .env.example.
+name: tg-autoposter-dev
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tg_autoposter
+      POSTGRES_PASSWORD: tg_autoposter
+      POSTGRES_DB: tg_autoposter
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tg_autoposter -d tg_autoposter"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    logging: *logging
+
+volumes:
+  postgres-data:
+  redis-data:

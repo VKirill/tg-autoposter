@@ -1,3 +1,5 @@
+import { parseStoredRepeat, type RepeatRule } from "./repeat-rule.js";
+
 /** Per-post publishing options. Phase 4 uses `silent`, `protect`, `topicThreadId`. */
 export interface PostOptions {
   pin?: boolean;
@@ -8,6 +10,8 @@ export interface PostOptions {
   topicThreadId?: number | null;
   /** Absent means `"none"`. */
   longFormat?: "none" | "link_preview" | "rich";
+  /** Recurring series rule on a parent post; children always carry null. */
+  repeat?: RepeatRule | null;
 }
 
 const LONG_FORMATS = new Set(["none", "link_preview", "rich"]);
@@ -39,5 +43,6 @@ export function normalizeOptions(raw: unknown): PostOptions {
   if (typeof raw.longFormat === "string" && LONG_FORMATS.has(raw.longFormat)) {
     options.longFormat = raw.longFormat as PostOptions["longFormat"];
   }
+  if ("repeat" in raw) options.repeat = parseStoredRepeat(raw.repeat);
   return options;
 }

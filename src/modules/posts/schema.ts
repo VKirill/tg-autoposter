@@ -70,11 +70,19 @@ export const posts = pgTable(
     parentPostId: uuid(),
     lastErrorCode: text(),
     lastErrorAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** Lifecycle state (Phase 5): set once, so a re-run job never calls Telegram twice. */
+    pinnedAt: timestamp({ withTimezone: true, mode: "date" }),
+    unpinnedAt: timestamp({ withTimezone: true, mode: "date" }),
+    deletedAt: timestamp({ withTimezone: true, mode: "date" }),
+    deleteRemindedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** Occurrence of a recurring parent this child was created for. */
+    repeatSlotAt: timestamp({ withTimezone: true, mode: "date" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex("posts_tenant_number_uq").on(table.tenantId, table.number),
+    uniqueIndex("posts_parent_repeat_slot_uq").on(table.parentPostId, table.repeatSlotAt),
     index("posts_tenant_status_publish_idx").on(table.tenantId, table.status, table.publishAt),
     index("posts_channel_publish_idx").on(table.channelId, table.publishAt),
     index("posts_note_idx").on(table.noteId),

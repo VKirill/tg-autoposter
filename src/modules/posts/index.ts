@@ -17,6 +17,7 @@ import { createPostsComposer } from "./handlers/composer.js";
 import { formatWhen } from "./handlers/format.js";
 import { buildDraftKeyboard } from "./handlers/post-menu.js";
 import { createAlbumFlushJob } from "./jobs/album-flush-job.js";
+import { createLifecycleJobHandlers, LIFECYCLE_JOBS } from "./jobs/lifecycle-jobs.js";
 import { publishJobRegistration } from "./jobs/publish-job.js";
 import { createAlbumBuffer } from "./services/album-buffer.js";
 import { createCaptureFlow } from "./services/capture-flow.js";
@@ -24,7 +25,18 @@ import { createDraftService, type DraftService } from "./services/draft-service.
 import { createEditService } from "./services/edit-service.js";
 import { createNoteService } from "./services/note-service.js";
 import { createPostQueryService, type PostQueryService } from "./services/post-query-service.js";
-import { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
+import type { PostFollowUps } from "./services/follow-ups.js";
+import { createLifecycleStore } from "./repositories/lifecycle-store.js";
+import { createRepeatStore } from "./repositories/repeat-store.js";
+import { postEventRepository } from "./repositories/post-event-repository.js";
+import { postRepository } from "./repositories/post-repository.js";
+import { createBatchService } from "./services/batch-service.js";
+import {
+  createRepeatService,
+  REPEAT_RUN_JOB,
+  type RepeatService,
+} from "./services/repeat-service.js";
+import { createLifecycleService, type LifecycleService } from "./services/lifecycle-service.js";
 import { createPostNotifier } from "./services/post-notifier.js";
 import { createPreviewService } from "./services/preview-service.js";
 import { createScheduleService, type ScheduleService } from "./services/schedule-service.js";
@@ -34,6 +46,8 @@ export type { PostContentJson } from "./models/post-content-json.js";
 export type { PostStatus } from "./models/post-status.js";
 export { ALBUM_FLUSH_JOB, type AlbumFlushJobData } from "./services/album-buffer.js";
 export { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
+export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js";
+export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";
 export type { PostSummary } from "./services/post-query-service.js";
@@ -46,6 +60,8 @@ export interface PostsApi {
   readonly scheduleAt: ScheduleService["scheduleAt"];
   readonly publishNow: ScheduleService["publishNow"];
   readonly cancel: ScheduleService["cancel"];
+  readonly updateLifecycleOptions: LifecycleService["updateLifecycleOptions"];
+  readonly setRepeat: RepeatService["setRepeat"];
   readonly getPostByNumber: DraftService["loadPostByNumber"];
   readonly getPostSummary: PostQueryService["getPostSummary"];
   readonly listPostsInRange: PostQueryService["listPostsInRange"];
@@ -62,7 +78,7 @@ export interface PostsModuleDeps {
   readonly tenantDirectory: TenantDirectory;
   readonly getBotApi: BotApiProvider;
   readonly rateLimiter: BotRateLimiter;
-  /** Pin/unpin/auto-delete hooks (Phase 5); defaults to no-ops. */
+  /** Pin/unpin/auto-delete hooks; defaults to the lifecycle service. */
   readonly followUps?: PostFollowUps;
   readonly clock?: Clock;
 }
@@ -103,11 +119,37 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     logger,
   });
   const clock = deps.clock ?? systemClock;
+  const notifier = createPostNotifier({
+    i18n: deps.i18n,
+    directory: deps.tenantDirectory,
+    getBotApi: deps.getBotApi,
+    logger,
+  });
+  const lifecycleStore = createLifecycleStore(deps.db);
+  const repeat = createRepeatService({
+    store: createRepeatStore(deps.db, deps.tenantDirectory),
+    queue: deps.queues.postLifecycle,
+    publishQueue: deps.queues.publish,
+    channels: deps.channels,
+    clock,
+    logger,
+  });
+  const lifecycle = createLifecycleService({
+    db: deps.db,
+    store: lifecycleStore,
+    queue: deps.queues.postLifecycle,
+    channels: deps.channels,
+    clock,
+    logger,
+    repeat,
+  });
+  const followUps = deps.followUps ?? lifecycle;
   const schedule = createScheduleService({
     db: deps.db,
     channels: deps.channels,
     publishQueue: deps.queues.publish,
-    followUps: deps.followUps ?? noopFollowUps,
+    followUps,
+    repeat,
     canEdit: drafts.canEdit,
     logger,
     clock,
@@ -121,6 +163,22 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     clock,
   });
   const notes = createNoteService({ db: deps.db, channels: deps.channels, drafts, logger });
+  const batch = createBatchService({
+    findPost: (tenant, postNumber) =>
+      postRepository.findPostByNumber(deps.db, tenant.tenantId, postNumber),
+    recordEvent: (post, type, actor) =>
+      postEventRepository.insertEvent(deps.db, {
+        postId: post.id,
+        tenantId: post.tenantId,
+        type,
+        actor,
+      }),
+    schedule,
+    lifecycle,
+    channels: deps.channels,
+    clock,
+    logger,
+  });
   const composer = createPostsComposer({
     drafts,
     flow,
@@ -130,6 +188,10 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     slots,
     queries,
     notes,
+    lifecycle,
+    repeat,
+    batch,
+    redis: deps.redis,
     channels: deps.channels,
     i18n: deps.i18n,
     clock,
@@ -161,17 +223,30 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       channels: deps.channels,
       getBotApi: deps.getBotApi,
       rateLimiter: deps.rateLimiter,
-      notifier: createPostNotifier({
-        i18n: deps.i18n,
-        directory: deps.tenantDirectory,
-        getBotApi: deps.getBotApi,
-        logger,
-      }),
-      followUps: deps.followUps ?? noopFollowUps,
+      notifier,
+      followUps,
       logger,
       clock,
     }),
   ];
+  const lifecycleHandlers = createLifecycleJobHandlers({
+    store: lifecycleStore,
+    queue: deps.queues.postLifecycle,
+    channels: deps.channels,
+    getBotApi: deps.getBotApi,
+    rateLimiter: deps.rateLimiter,
+    notifier,
+    clock,
+    logger,
+  });
+  for (const name of LIFECYCLE_JOBS) {
+    jobs.push({ queue: "post-lifecycle", name, handle: lifecycleHandlers[name] });
+  }
+  jobs.push({
+    queue: "post-lifecycle",
+    name: REPEAT_RUN_JOB,
+    handle: (job) => repeat.runRepeat(job),
+  });
 
   const visible = (ctx: BotContext) => ctx.tenant !== undefined;
   logger.debug("posts module ready");
@@ -183,6 +258,8 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       scheduleAt: schedule.scheduleAt,
       publishNow: schedule.publishNow,
       cancel: schedule.cancel,
+      updateLifecycleOptions: lifecycle.updateLifecycleOptions,
+      setRepeat: repeat.setRepeat,
       getPostByNumber: drafts.loadPostByNumber,
       getPostSummary: queries.getPostSummary,
       listPostsInRange: queries.listPostsInRange,

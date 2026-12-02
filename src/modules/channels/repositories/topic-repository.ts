@@ -30,6 +30,25 @@ export const topicRepository = {
       .select()
       .from(channelTopics)
       .where(and(eq(channelTopics.tenantId, tenantId), eq(channelTopics.channelId, channelId)))
-      .orderBy(asc(channelTopics.name));
+      .orderBy(asc(channelTopics.name), asc(channelTopics.threadId));
+  },
+
+  async removeTopic(
+    db: DbOrTx,
+    tenantId: string,
+    channelId: string,
+    threadId: number,
+  ): Promise<boolean> {
+    const rows = await db
+      .delete(channelTopics)
+      .where(
+        and(
+          eq(channelTopics.tenantId, tenantId),
+          eq(channelTopics.channelId, channelId),
+          eq(channelTopics.threadId, threadId),
+        ),
+      )
+      .returning({ threadId: channelTopics.threadId });
+    return rows.length > 0;
   },
 };

@@ -132,3 +132,105 @@ notes-source-telegram = Telegram
 notes-source-notion = Notion
 notes-source-ai = AI
 notes-source-import = import
+
+## Post lifecycle: settings, pin, unpin, delete, reminders
+posts-btn-settings = Settings
+posts-settings-title = ⚙️ Settings of post /post{ $postNo }
+posts-settings-pin-on = 📌 Pin: on
+posts-settings-pin-off = 📌 Pin: off
+posts-settings-unpin-label = Unpin after:
+posts-settings-delete-label = Delete after:
+posts-settings-off = Never
+posts-settings-custom = Custom…
+posts-settings-back = ← Back
+posts-settings-saved = Settings of post /post{ $postNo } saved.
+posts-duration-hours = { $value } h
+posts-duration-days = { $value } d
+posts-duration-minutes = { $value } min
+posts-duration-delete-48h = 48 h (47:50)
+posts-duration-prompt = Send a duration, e.g. 36, 36h, 90m or 3d.
+posts-duration-invalid = I could not read that. Example: 36h or 2d.
+posts-duration-cancelled = Input cancelled.
+posts-lifecycle-issue-lifecycle-minutes-out-of-range = The duration must be between { $min } and { $max } minutes.
+posts-lifecycle-issue-unpin-requires-pin = Turn pinning on first.
+posts-lifecycle-warning-delete-after-48h-reminder = Bots can delete a post only within 48 hours. Later we will remind you to delete it manually.
+posts-lifecycle-warning-unpin-after-delete-skipped = The post is deleted before the unpin time, so no unpin is needed.
+posts-lifecycle-delete-reminder = 🗑 It is time to delete post /post{ $postNo } from "{ $channel }".
+posts-lifecycle-open-post = Open post
+posts-lifecycle-deleted-manually = ✅ Deleted manually
+posts-lifecycle-remind-tomorrow = ⏰ Remind me tomorrow
+posts-lifecycle-marked-deleted = Post /post{ $postNo } is marked as deleted.
+posts-lifecycle-remind-scheduled = I will remind you in 24 hours.
+posts-lifecycle-deleted = 🗑 Post /post{ $postNo } was deleted from "{ $channel }".
+posts-lifecycle-rights-missing = Failed: the bot lacks rights in "{ $channel }" ({ $rights }).
+posts-lifecycle-failed = Could not run "{ $step }" for /post{ $postNo }.
+posts-lifecycle-step-pin = pin
+posts-lifecycle-step-unpin = unpin
+posts-lifecycle-step-delete = delete
+posts-lifecycle-step-delete-reminder = delete reminder
+
+## Recurring posts
+posts-repeat-button = 🔁 Repeat
+posts-repeat-daily = Every day at { $time }
+posts-repeat-every-hours = Every { $hours } h
+posts-repeat-every-days = Every { $days } days at { $time }
+posts-repeat-weekdays = On { $days } at { $time }
+posts-repeat-pick-days = Choose weekdays
+posts-repeat-save = Save
+posts-repeat-limit = Set a limit…
+posts-repeat-off = Turn repeat off
+posts-repeat-next = Next runs: { $dates }
+posts-repeat-summary = 🔁 { $rule }
+posts-repeat-until = until { $date }
+posts-repeat-count = { $count } times
+posts-repeat-child-of = Repeat of post /post{ $parentNo }
+posts-repeat-hours-prompt = Repeat every how many hours? A number from 1 to 168.
+posts-repeat-limit-prompt = Send an end date (31.12) or a number of runs (10 times).
+posts-repeat-issue-repeat-invalid-interval = The interval is out of range.
+posts-repeat-issue-repeat-invalid-time = Use HH:MM time.
+posts-repeat-issue-repeat-invalid-until = The end date is in the past.
+posts-repeat-issue-repeat-invalid-count = Runs must be between 1 and 365.
+posts-repeat-not-for-child = Set repeat on the original post.
+posts-weekday-short =
+    { $day ->
+        [0] Mon
+        [1] Tue
+        [2] Wed
+        [3] Thu
+        [4] Fri
+        [5] Sat
+       *[6] Sun
+    }
+
+## Send options, forum topics, batch editing
+posts-options-silent-on = 🔕 Silent: on
+posts-options-silent-off = 🔔 Silent: off
+posts-options-protect-on = 🔒 Protected: on
+posts-options-protect-off = 🔓 Protected: off
+posts-options-published-locked = The post is already published; this setting applies only to new publications.
+posts-options-topic = 🧵 Topic: { $topic }
+posts-options-topic-general = General
+posts-topic-not-found = The topic of /post{ $postNo } was deleted. Choose another topic.
+posts-batch-button = ☑️ Select several
+posts-batch-selected = Selected: { $count } of { $limit }
+posts-batch-limit = You can select at most { $limit } posts.
+posts-batch-shift = Shift by { $delta }
+posts-batch-shift-custom = Shift…
+posts-batch-shift-prompt = Shift by how much? E.g. +2h, -1d, 30m.
+posts-batch-pin-on = 📌 Pin
+posts-batch-pin-off = Do not pin
+posts-batch-delete-after = 🗑 Delete after { $duration }
+posts-batch-delete-off = Do not delete
+posts-batch-silent-on = 🔕 Silent
+posts-batch-silent-off = 🔔 With sound
+posts-batch-cancel = ✖️ Cancel selected
+posts-batch-cancel-confirm = Cancel { $count } posts?
+posts-batch-clear = Clear selection
+posts-batch-done = Done
+posts-batch-result = Changed: { $changed }. Skipped: { $skipped }.
+posts-batch-skip-not-scheduled = /post{ $postNo }: not scheduled
+posts-batch-skip-forbidden = /post{ $postNo }: no permission
+posts-batch-skip-in-past = /post{ $postNo }: time is in the past
+posts-batch-skip-invalid-options = /post{ $postNo }: invalid settings
+posts-batch-skip-not-found = /post{ $postNo }: not found
+posts-batch-skip-failed = /post{ $postNo }: error, try again

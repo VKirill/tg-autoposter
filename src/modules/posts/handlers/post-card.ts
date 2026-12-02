@@ -7,7 +7,15 @@ import type { PostCard } from "../services/post-query-service.js";
 import { messageLink } from "../services/post-notifier.js";
 import type { PostHandlerDeps } from "./composer.js";
 import { formatWhen } from "./format.js";
-import { alertError, buildDraftKeyboard, POST_CALLBACK, postCb, showMenu } from "./post-menu.js";
+import { ruleText } from "./repeat-menu.js";
+import {
+  alertError,
+  buildDraftKeyboard,
+  POST_CALLBACK,
+  postCb,
+  settingsButton,
+  showMenu,
+} from "./post-menu.js";
 
 export const POST_COMMAND = /^\/post(\d+)(?:@\w+)?$/;
 
@@ -19,7 +27,14 @@ function optionsLine(ctx: BotContext, card: PostCard): string {
     typeof options.topicThreadId === "number" ? `# ${options.topicThreadId}` : null,
     options.pin ? "📌" : null,
   ].filter((part): part is string => part !== null);
-  return parts.length === 0 ? "" : `\n${parts.join(" · ")}`;
+  const lines = parts.length === 0 ? [] : [parts.join(" · ")];
+  if (options.repeat) {
+    lines.push(ctx.t("posts-repeat-summary", { rule: ruleText(ctx.t, options.repeat) }));
+  }
+  if (card.parentNumber !== null) {
+    lines.push(ctx.t("posts-repeat-child-of", { parentNo: card.parentNumber }));
+  }
+  return lines.length === 0 ? "" : `\n${lines.join("\n")}`;
 }
 
 function cardText(ctx: BotContext, card: PostCard): string {
@@ -61,6 +76,7 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
           { text: `✏️ ${ctx.t("posts-btn-edit")}`, callback_data: postCb(n, "edit") },
           { text: `✖️ ${ctx.t("posts-btn-cancel")}`, callback_data: postCb(n, "cx") },
         ],
+        [settingsButton(ctx.t, n)],
       );
       break;
     case "published": {
@@ -70,7 +86,7 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
       const first = post.messageIds[0];
       const link = channel && first !== undefined ? messageLink(channel, first) : null;
       if (link) row.push({ text: ctx.t("posts-btn-open"), url: link });
-      rows.push(row);
+      rows.push(row, [settingsButton(ctx.t, n)]);
       break;
     }
     case "unknown":
@@ -86,18 +102,26 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
   return { inline_keyboard: rows };
 }
 
+/** Shows the card of post `number` in the pressed message (or a new one). */
+export async function renderPostCard(
+  ctx: BotContext,
+  queries: Pick<PostHandlerDeps["queries"], "getCard">,
+  tenant: TenantContext,
+  number: number,
+): Promise<void> {
+  const card = await queries.getCard(tenant, number);
+  if (!card) {
+    await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
+    return;
+  }
+  await showMenu(ctx, cardText(ctx, card), cardKeyboard(ctx, card));
+}
+
 /** `/post<N>`, the post card, cancel, `/newpost` and `/newdraft`. */
 export function registerPostCard(composer: Composer<BotContext>, deps: PostHandlerDeps): void {
   const { queries } = deps;
-
-  async function renderCard(ctx: BotContext, tenant: TenantContext, number: number): Promise<void> {
-    const card = await queries.getCard(tenant, number);
-    if (!card) {
-      await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
-      return;
-    }
-    await showMenu(ctx, cardText(ctx, card), cardKeyboard(ctx, card));
-  }
+  const renderCard = (ctx: BotContext, tenant: TenantContext, number: number) =>
+    renderPostCard(ctx, queries, tenant, number);
 
   const privateChats = composer.chatType("private");
   privateChats.hears(POST_COMMAND, async (ctx) => {

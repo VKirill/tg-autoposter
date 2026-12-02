@@ -53,22 +53,29 @@ On `SIGTERM` or `SIGINT` each process closes its resources in reverse start orde
 
 ## Modules
 
-| Module     | Owns                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------ |
-| `tenants`  | Tenants, Telegram users, bots and their tokens, onboarding, access check, main menu, `/lang`, `/bot`   |
-| `channels` | Channels, groups and forums of a bot, the bot's rights there, team roles and permissions, invite links |
-| `posts`    | Notes, draft posts from private messages, scheduling, slot grids, publishing                           |
+| Module     | Owns                                                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenants`  | Tenants, Telegram users, bots and their tokens, onboarding, access check, main menu, `/lang`, `/bot`                                      |
+| `channels` | Channels, groups and forums of a bot, the bot's rights there, team roles and permissions, invite links, forum topics learned from updates |
+| `posts`    | Notes, draft posts from private messages, scheduling, slot grids, publishing, pin/unpin/auto-delete, recurring posts, batch edits         |
 
 Module composers run in this order after the tenants composer: `channels`, later modules, and `posts` last. The `posts` composer ends with the capture handler: any private message from someone allowed to create posts becomes a draft.
 
 ## Post Jobs and Statuses
 
-| Queue / job                      | Job id                                        | Purpose                                                               |
-| -------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
-| `publish` / `publish`            | `publish-<postId>`                            | Sends a scheduled post; concurrency 10                                |
-| `post-lifecycle` / `album-flush` | `album-flush-<botId>-<chatId>-<mediaGroupId>` | Turns the buffered parts of one album into one draft (1.5 s debounce) |
+| Queue / job                          | Job id                                        | Purpose                                                                      |
+| ------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------------- |
+| `publish` / `publish`                | `publish-<postId>`                            | Sends a scheduled post; concurrency 10                                       |
+| `post-lifecycle` / `album-flush`     | `album-flush-<botId>-<chatId>-<mediaGroupId>` | Turns the buffered parts of one album into one draft (1.5 s debounce)        |
+| `post-lifecycle` / `pin`             | `pin-<postId>`                                | Pins the first message right after publishing                                |
+| `post-lifecycle` / `unpin`           | `unpin-<postId>`                              | Unpins after `unpinAfterMinutes`                                             |
+| `post-lifecycle` / `delete`          | `delete-<postId>`                             | Deletes the post's messages; runs at most 47 h 50 min after publishing       |
+| `post-lifecycle` / `delete-reminder` | `delete-reminder-<postId>`                    | Asks the editor to delete by hand when Telegram's 48 h delete window is gone |
+| `post-lifecycle` / `repeat-run`      | scheduler `repeat-<postId>`                   | Creates and publishes one child post per slot of a recurring rule            |
 
 Statuses: `draft` → `scheduled` → `publishing` → `published`; also `failed`, `cancelled`, `unknown`, `deleted`. Rescheduling replaces the delayed `publish-<postId>` job; cancelling removes it.
+
+Follow-up jobs are planned after a post is published and are safe to run twice. A delete planned later than 47 h 50 min after publishing, a delete job that runs too late, or a "message can't be deleted" answer becomes a `delete-reminder`: the editor gets "Deleted manually" and "Remind tomorrow" buttons. Cancelling a scheduled post removes its publish job, follow-ups and the `repeat-<postId>` scheduler. Batch edits work on up to 20 scheduled posts selected from the content plan (Redis set `posts:batch:<botId>:<userId>`, 1 h).
 
 The publish job writes `message_ids` and `published` in one transaction. A job that finds a post in `publishing` (the worker died mid-send) or hits a network error while sending sets `unknown` and never sends again: the editor gets ✅ "It is published" and 🔁 "Publish again" buttons. For this reason the worker's Telegram client uses auto-retry with `rethrowHttpErrors: true`; 429 and 5xx answers are still retried. The reason of a failure is stored in `posts.last_error_code`.
 

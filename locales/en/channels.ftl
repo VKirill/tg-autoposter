@@ -80,3 +80,8 @@ channels-timezone-saved = Time zone saved. Already scheduled posts keep their ti
 channels-timezone-invalid = Unknown time zone.
 channels-confirm-disconnect = Disconnect "{ $title }"? The bot stays in the chat but stops posting there.
 channels-rights-lost = ⚠️ The bot lost rights in "{ $title }": { $actions }.
+
+## Forum topics
+channels-topic-unnamed = Topic #{ $threadId }
+channels-topics-hint = Topics appear here after someone creates or writes in them.
+channels-topics-empty = No topics yet — the post goes to General.

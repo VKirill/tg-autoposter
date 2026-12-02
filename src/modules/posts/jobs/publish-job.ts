@@ -322,6 +322,19 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         log.warn({ ...describeTelegramError(cause), code: failure.code }, "telegram send failed");
         if (failure.action === "unknown") return markUnknown(claimed, channel, failure.code);
         if (failure.action === "fail") {
+          const threadId = post.options.topicThreadId;
+          if (failure.code === "topic_unavailable" && typeof threadId === "number") {
+            // The topic was deleted in the group: forget it and tell the editor to pick another.
+            log.warn({ threadId }, "topic not found on publish");
+            await channels
+              .removeTopic(tenant, channel.id, threadId)
+              .catch((error: unknown) => log.warn({ err: error }, "topic not removed"));
+            const result = await fail(claimed, channel, failure.code, { notify: false });
+            await deps.notifier.notifyEditor(post, channel, "posts-topic-not-found", {
+              postNo: post.number,
+            });
+            return result;
+          }
           const result = await fail(claimed, channel, failure.code);
           if (REFRESH_RIGHTS_ON.has(failure.code)) {
             await channels.refreshRights(channel.id, post.tenantId).catch(() => null);
@@ -359,7 +372,19 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       try {
         await deps.followUps.afterPublish(row);
       } catch (error) {
-        log.warn({ err: error }, "follow-ups failed");
+        // The post is already out; a missing pin or delete must not fail the publish.
+        log.error({ err: error }, "follow-ups scheduling failed");
+        await postEventRepository
+          .insertEvent(db, {
+            postId,
+            tenantId: row.tenantId,
+            type: "lifecycle_failed",
+            actor: null,
+            details: { step: "schedule" },
+          })
+          .catch((eventError: unknown) =>
+            log.error({ err: eventError }, "lifecycle_failed event not written"),
+          );
       }
       const first0 = messageIds[0];
       const link = first0 === undefined ? null : messageLink(channel, first0);

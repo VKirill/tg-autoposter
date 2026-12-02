@@ -46,6 +46,8 @@ export interface PostCard {
   readonly channel: ChannelView | null;
   readonly editor: string;
   readonly events: readonly PostEventRow[];
+  /** Number of the recurring parent, for "Repeat of post /postN". */
+  readonly parentNumber: number | null;
 }
 
 export interface NoteListPage {
@@ -165,13 +167,23 @@ export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
     async getCard(tenant, postNumber) {
       const post = await postRepository.findPostByNumber(db, tenant.tenantId, postNumber);
       if (!post || !(await service.canView(tenant, post))) return null;
-      const [note, channel, editor, events] = await Promise.all([
+      const [note, channel, editor, events, parent] = await Promise.all([
         post.noteId ? noteRepository.findNoteById(db, tenant.tenantId, post.noteId) : null,
         post.channelId ? channels.getChannel(tenant, post.channelId) : null,
         displayName(post.editorTelegramUserId),
         postEventRepository.listEvents(db, tenant.tenantId, post.id),
+        post.parentPostId
+          ? postRepository.findPostById(db, tenant.tenantId, post.parentPostId)
+          : null,
       ]);
-      return { post, note, channel, editor, events: events.slice(-5) };
+      return {
+        post,
+        note,
+        channel,
+        editor,
+        events: events.slice(-5),
+        parentNumber: parent?.number ?? null,
+      };
     },
 
     async listNotes(tenant, kind, page) {

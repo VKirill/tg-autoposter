@@ -35,6 +35,18 @@ export const POST_EVENT_TYPES = [
   "unknown",
   "marked_published",
   "deleted",
+  "pinned",
+  "unpinned",
+  "deleted_manually",
+  "deleted_externally",
+  "delete_reminder_sent",
+  "delete_converted_to_reminder",
+  "lifecycle_failed",
+  "options_changed",
+  "repeat_child_created",
+  "batch_shift",
+  "batch_set_options",
+  "batch_cancel",
 ] as const;
 export type PostEventType = (typeof POST_EVENT_TYPES)[number];
 

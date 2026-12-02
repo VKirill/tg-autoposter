@@ -11,6 +11,7 @@ import { createChannelsComposer, isTenantAdmin } from "./handlers/composer.js";
 import { createRightsCheckJob, rightsCheckScheduler } from "./jobs/rights-check-job.js";
 import { createChannelNotifier, type ChannelNotifier } from "./services/channel-notifier.js";
 import { createChannelService, type ChannelService } from "./services/channel-service.js";
+import { createTopicService, type TopicService } from "./services/topic-service.js";
 import { createTeamService, type TeamService } from "./services/team-service.js";
 import type { BotApiProvider, TenantDirectory } from "./types.js";
 
@@ -37,6 +38,7 @@ export {
 export { PERMISSIONS, type EffectiveRole, type Permission } from "./models/permissions.js";
 export type { ChannelMemberResolver, EffectiveAccess } from "./services/team-service.js";
 export type { BotApiProvider, BotHandle, ChannelView, TenantDirectory } from "./types.js";
+export type { TopicView } from "./services/topic-service.js";
 
 /** Public channels API used by later modules (posts, media, audience, analytics). */
 export interface ChannelsApi {
@@ -53,6 +55,8 @@ export interface ChannelsApi {
   readonly hasAnyPermission: TeamService["hasAnyPermission"];
   readonly getEffectiveRole: TeamService["getEffectiveRole"];
   readonly memberResolver: TeamService["memberResolver"];
+  readonly listTopics: TopicService["listTopics"];
+  readonly removeTopic: TopicService["removeTopic"];
 }
 
 export interface ChannelsModuleDeps {
@@ -102,9 +106,11 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
     logger,
   });
   service.registerAdderCheck(team.adderCheck);
+  const topics = createTopicService({ db: deps.db, logger });
   const composer = createChannelsComposer({
     service,
     team,
+    topics,
     notifier,
     directory: deps.tenantDirectory,
     redis: deps.redis,
@@ -159,6 +165,8 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
       hasAnyPermission: team.hasAnyPermission,
       getEffectiveRole: team.getEffectiveRole,
       memberResolver: team.memberResolver,
+      listTopics: topics.listTopics,
+      removeTopic: topics.removeTopic,
     },
     composer,
     menuSections,

@@ -45,8 +45,8 @@ tg-autoposter/
 │   ├── shared/                 # Result, DomainError, TenantContext, clock, time zones, withTimeout
 │   └── modules/
 │       ├── tenants/            # Tenants, users, bots, onboarding, access, main menu, webhook health
-│       ├── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check
-│       └── posts/              # Notes, drafts, albums, scheduling, slots, idempotent publish job, content plan
+│       ├── channels/           # Channels/groups/forums, bot rights, team roles, invites, daily rights check, forum topics
+│       └── posts/              # Notes, drafts, albums, scheduling, slots, publish job, content plan, pin/unpin/delete, recurring, batch edits
 ├── locales/<lang>/<area>.ftl   # Fluent messages (ru, en)
 ├── test/                       # Integration tests, boundary test, deploy-docs test, fixtures, setup/services.ts
 │   └── support/                # Fake Bot API server, update builders, bot harness, channel and posting fixtures

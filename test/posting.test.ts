@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { User } from "grammy/types";
 import { DateTime } from "luxon";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -12,46 +12,39 @@ import {
   createBotRateLimiter,
   createRedisConnection,
 } from "../src/infrastructure/queue/index.js";
-import { channels, type ChannelRow } from "../src/modules/channels/schema.js";
-import { postEvents, posts, slots, type PostRow } from "../src/modules/posts/schema.js";
+import type { ChannelRow } from "../src/modules/channels/schema.js";
+import { posts, slots, type PostRow } from "../src/modules/posts/schema.js";
 import { createManualClock, MINUTE_MS, type ManualClock } from "../src/shared/index.js";
 import { TEST_REDIS_URL } from "./setup/services.js";
 import {
   botTexts,
-  connectTestChannel,
-  createTenantWithBot,
   pressButton,
   sendPrivateMessage,
   setBotMember,
   type ChannelTestEnv,
 } from "./support/channel-fixtures.js";
-import { startFakeBotApi, type FakeBot, type FakeBotApi } from "./support/fake-bot-api.js";
+import type { FakeBot, FakeBotApi } from "./support/fake-bot-api.js";
 import {
+  createPostingFixture,
+  eventsOf as postEventsOf,
   latestPost,
   noteById,
   photoUpdate,
   postById,
   runPublishJob,
   send,
-  startPostingApp,
   stickerUpdate,
   textUpdate,
   waitFor,
   type PostingApp,
+  type PostingFixture,
 } from "./support/posting-fixtures.js";
-import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
+import type { TestDatabase } from "./support/test-database.js";
 import { tgUser } from "./support/updates.js";
 
 const ADMIN = tgUser({ id: 9_500_000_001, languageCode: "en" });
 const OWNER = tgUser({ id: 9_500_000_002, languageCode: "en", username: "owner" });
 const AUTHOR = tgUser({ id: 9_500_000_003, languageCode: "en", username: "author" });
-const FULL_CHANNEL_RIGHTS = [
-  "can_post_messages",
-  "can_edit_messages",
-  "can_delete_messages",
-  "can_invite_users",
-] as const;
-
 let lines: string[] = [];
 const logger: Logger = createLogger({
   level: "debug",
@@ -67,7 +60,7 @@ let env: ChannelTestEnv;
 let bot: FakeBot;
 let channel: ChannelRow;
 let marker: string;
-let nextChatId = -1_009_500_000_000;
+let fixture: PostingFixture;
 
 function en(key: string, params?: Record<string, string | number>): string {
   return i18n.t("en", key, params);
@@ -75,36 +68,9 @@ function en(key: string, params?: Record<string, string | number>): string {
 
 const db = () => testDb.handle.db;
 
-async function channelRow(chatId: number): Promise<ChannelRow> {
-  const [row] = await db().select().from(channels).where(eq(channels.telegramChatId, chatId));
-  if (!row) throw new Error(`channel ${chatId} not found`);
-  return row;
-}
-
-async function connectChannel(title = "Main"): Promise<ChannelRow> {
-  nextChatId -= 1;
-  const chatId = nextChatId;
-  await connectTestChannel(env, bot, {
-    chatId,
-    kind: "channel",
-    title,
-    rights: FULL_CHANNEL_RIGHTS,
-    from: OWNER,
-  });
-  return channelRow(chatId);
-}
-
 /** Sends content as `user` and returns the new draft post. */
-async function draftFrom(
-  user: User,
-  update = textUpdate(user, `Hello ${marker}`),
-): Promise<PostRow> {
-  const before = (await latestPost(db()))?.number ?? 0;
-  await send(env, bot, update);
-  return waitFor(async () => {
-    const post = await latestPost(db());
-    return post && post.number > before ? post : null;
-  });
+function draftFrom(user: User, update = textUpdate(user, `Hello ${marker}`)): Promise<PostRow> {
+  return fixture.draftFrom(user, update);
 }
 
 /** Calls the bot made to the channel chat. */
@@ -145,14 +111,7 @@ async function scheduleTomorrow(user: User, post: PostRow, time = "1100"): Promi
   }).toJSDate();
 }
 
-async function eventsOf(postId: string): Promise<string[]> {
-  const rows = await db()
-    .select({ type: postEvents.type })
-    .from(postEvents)
-    .where(eq(postEvents.postId, postId))
-    .orderBy(asc(postEvents.at));
-  return rows.map((row) => row.type);
-}
+const eventsOf = (postId: string) => postEventsOf(db(), postId);
 
 beforeAll(async () => {
   i18n = await createI18n({ localesDir: LOCALES_DIR, defaultLocale: "en", logger });
@@ -161,23 +120,13 @@ beforeAll(async () => {
 beforeEach(async () => {
   lines = [];
   marker = `MARK${randomBytes(6).toString("hex")}`;
-  fake = await startFakeBotApi();
-  testDb = await createTestDatabase(logger);
   clock = createManualClock(Date.now());
-  const primary = fake.addBot({ username: "primary_bot", canManageBots: true });
-  posting = await startPostingApp({ fake, testDb, logger, clock, primary, adminId: ADMIN.id });
-  env = { fake, app: posting.app, primary };
-  bot = await createTenantWithBot(env, OWNER, "tenant_bot");
-  channel = await connectChannel();
-  fake.clearCalls();
+  fixture = await createPostingFixture({ logger, clock, owner: OWNER, adminId: ADMIN.id });
+  ({ fake, testDb, posting, env, bot, channel } = fixture);
 });
 
 afterEach(async () => {
-  // Stop the processes first: a failed assertion must not leave a worker that
-  // takes the next test's jobs from the shared queue.
-  await posting.close();
-  await fake.close();
-  await testDb.drop();
+  await fixture.close();
   // Post content must never reach the logs.
   expect(lines.filter((line) => line.includes(marker))).toEqual([]);
 });
@@ -425,7 +374,8 @@ describe("slots and permissions", () => {
 describe("telegram errors", () => {
   async function publishNow(post: PostRow): Promise<unknown> {
     await pressButton(env, bot, OWNER, `p|${post.number}|nowok`);
-    return runPublishJob(posting, post.id, 50_000);
+    // grammY auto-retry backs off for about 45 s on repeated 500s.
+    return runPublishJob(posting, post.id, 80_000);
   }
 
   it("12a. 403 fails without retry", async () => {
@@ -452,20 +402,24 @@ describe("telegram errors", () => {
     expect(channelCalls("sendMessage")).toHaveLength(2);
   });
 
-  it("12c. four 500s fail attempt 1, BullMQ attempt 2 publishes", { timeout: 60_000 }, async () => {
-    const post = await draftFrom(OWNER);
-    fake.injectError({
-      method: "sendMessage",
-      botId: bot.id,
-      errorCode: 500,
-      description: "Internal Server Error",
-      times: 4,
-    });
-    expect(await publishNow(post)).toMatchObject({ status: "published" });
-    expect(channelCalls("sendMessage")).toHaveLength(5);
-    const job = await posting.publish.getJob(`publish-${post.id}`);
-    expect(job?.attemptsMade).toBe(2);
-  });
+  it(
+    "12c. four 500s fail attempt 1, BullMQ attempt 2 publishes",
+    { timeout: 100_000 },
+    async () => {
+      const post = await draftFrom(OWNER);
+      fake.injectError({
+        method: "sendMessage",
+        botId: bot.id,
+        errorCode: 500,
+        description: "Internal Server Error",
+        times: 4,
+      });
+      expect(await publishNow(post)).toMatchObject({ status: "published" });
+      expect(channelCalls("sendMessage")).toHaveLength(5);
+      const job = await posting.publish.getJob(`publish-${post.id}`);
+      expect(job?.attemptsMade).toBe(2);
+    },
+  );
 
   it("12d. a dropped connection → unknown, one call", async () => {
     const post = await draftFrom(OWNER);

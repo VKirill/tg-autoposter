@@ -1,5 +1,6 @@
 import { createConversation } from "@grammyjs/conversations";
 import { Composer } from "grammy";
+import type { Redis } from "ioredis";
 
 import type { I18n, Locale } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
@@ -11,7 +12,10 @@ import type { CaptureFlow } from "../services/capture-flow.js";
 import type { DraftService } from "../services/draft-service.js";
 import type { NoteService } from "../services/note-service.js";
 import type { PostQueryService } from "../services/post-query-service.js";
+import type { LifecycleService } from "../services/lifecycle-service.js";
 import type { PreviewService } from "../services/preview-service.js";
+import type { RepeatService } from "../services/repeat-service.js";
+import type { BatchService } from "../services/batch-service.js";
 import type { ScheduleService } from "../services/schedule-service.js";
 import type { SlotService } from "../services/slot-service.js";
 import { registerCapture } from "./capture.js";
@@ -26,8 +30,21 @@ import {
   createNoteRenameConversation,
   registerNotesMenu,
 } from "./notes-menu.js";
+import {
+  DURATION_CONVERSATION,
+  createDurationConversation,
+} from "./conversations/duration-input.js";
 import { registerPostCard } from "./post-card.js";
 import { registerPostMenu } from "./post-menu.js";
+import { registerPostSettingsMenu, type SettingsRows } from "./post-settings-menu.js";
+import { registerReminderCallbacks } from "./reminder-callbacks.js";
+import { REPEAT_CONVERSATION, createRepeatConversation } from "./conversations/repeat-input.js";
+import { registerRepeatMenu, repeatSettingsRow } from "./repeat-menu.js";
+import { batchResultText, registerBatchMenu } from "./batch-menu.js";
+import {
+  BATCH_SHIFT_CONVERSATION,
+  createBatchShiftConversation,
+} from "./conversations/batch-shift-input.js";
 import { registerScheduleList } from "./schedule-list.js";
 import { registerSchedulePicker } from "./schedule-picker.js";
 import { registerSlotsMenu } from "./slots-menu.js";
@@ -41,6 +58,12 @@ export interface PostHandlerDeps {
   readonly slots: SlotService;
   readonly queries: PostQueryService;
   readonly notes: NoteService;
+  readonly lifecycle: LifecycleService;
+  readonly repeat: RepeatService;
+  readonly batch: BatchService;
+  readonly redis: Redis;
+  /** Rows later tasks add to the post settings menu. */
+  readonly extraSettingsRows?: readonly SettingsRows[];
   readonly channels: ChannelsApi;
   readonly i18n: I18n;
   readonly clock: Clock;
@@ -74,7 +97,47 @@ export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext>
       NOTE_RENAME_CONVERSATION,
     ),
   );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createDurationConversation({
+        i18n: deps.i18n,
+        lifecycle: deps.lifecycle,
+        logger: deps.logger,
+      }),
+      DURATION_CONVERSATION,
+    ),
+  );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createRepeatConversation({
+        i18n: deps.i18n,
+        repeat: deps.repeat,
+        clock: deps.clock,
+        logger: deps.logger,
+      }),
+      REPEAT_CONVERSATION,
+    ),
+  );
   registerSlotsMenu(composer, deps);
+  registerPostSettingsMenu(composer, {
+    ...deps,
+    extraSettingsRows: [repeatSettingsRow, ...(deps.extraSettingsRows ?? [])],
+  });
+  registerRepeatMenu(composer, deps);
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createBatchShiftConversation({
+        i18n: deps.i18n,
+        batch: deps.batch,
+        redis: deps.redis,
+        logger: deps.logger,
+        resultText: batchResultText,
+      }),
+      BATCH_SHIFT_CONVERSATION,
+    ),
+  );
+  registerBatchMenu(composer, deps);
+  registerReminderCallbacks(composer, deps);
   registerScheduleList(composer, deps);
   registerNotesMenu(composer, deps);
   // `p|<n>|…` callbacks: the draft menu, then scheduling, then the card (each passes unknown args on).

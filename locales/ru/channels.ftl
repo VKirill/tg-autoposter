@@ -80,3 +80,8 @@ channels-timezone-saved = Часовой пояс сохранён. Уже за�
 channels-timezone-invalid = Не знаю такой часовой пояс.
 channels-confirm-disconnect = Отключить «{ $title }»? Бот останется в чате, но публикации туда прекратятся.
 channels-rights-lost = ⚠️ В «{ $title }» у бота пропали права: { $actions }.
+
+## Forum topics
+channels-topic-unnamed = Тема #{ $threadId }
+channels-topics-hint = Темы появляются в списке, когда в них кто-то пишет или их создают.
+channels-topics-empty = Тем пока нет — пост уйдёт в «Общую».

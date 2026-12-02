@@ -7,10 +7,12 @@ import type { BotContext, BotConversationContext } from "../../../infrastructure
 import type { ChannelNotifier } from "../services/channel-notifier.js";
 import type { ChannelService } from "../services/channel-service.js";
 import type { TeamService } from "../services/team-service.js";
+import type { TopicService } from "../services/topic-service.js";
 import type { TenantDirectory } from "../types.js";
 import { registerAddChannel } from "./add-channel.js";
 import { registerChannelsMenu } from "./channels-menu.js";
 import { registerChatMigration } from "./chat-migration.js";
+import { registerForumTopics } from "./forum-topics.js";
 import { registerJoin } from "./join.js";
 import { registerMyChatMember } from "./my-chat-member.js";
 import { registerTeamMenu } from "./team-menu.js";
@@ -19,6 +21,7 @@ import { TIMEZONE_CONVERSATION, createTimezoneConversation } from "./timezone-co
 export interface ChannelHandlerDeps {
   readonly service: ChannelService;
   readonly team: TeamService;
+  readonly topics: TopicService;
   readonly notifier: ChannelNotifier;
   readonly directory: TenantDirectory;
   readonly redis: Redis;
@@ -38,6 +41,7 @@ export function isTenantAdmin(ctx: BotContext): boolean {
 /** Every channels handler, installed right after the tenants composer. */
 export function createChannelsComposer(deps: ChannelHandlerDeps): Composer<BotContext> {
   const composer = new Composer<BotContext>();
+  registerForumTopics(composer, deps);
   registerMyChatMember(composer, deps);
   registerChatMigration(composer, deps);
   registerJoin(composer, deps);

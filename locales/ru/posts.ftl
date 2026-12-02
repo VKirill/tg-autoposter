@@ -132,3 +132,105 @@ notes-source-telegram = Telegram
 notes-source-notion = Notion
 notes-source-ai = ИИ
 notes-source-import = импорт
+
+## Post lifecycle: settings, pin, unpin, delete, reminders
+posts-btn-settings = Настройки
+posts-settings-title = ⚙️ Настройки поста /post{ $postNo }
+posts-settings-pin-on = 📌 Закрепить: да
+posts-settings-pin-off = 📌 Закрепить: нет
+posts-settings-unpin-label = Открепить через:
+posts-settings-delete-label = Удалить через:
+posts-settings-off = Не надо
+posts-settings-custom = Другое…
+posts-settings-back = ← Назад
+posts-settings-saved = Сохранил настройки поста /post{ $postNo }.
+posts-duration-hours = { $value } ч
+posts-duration-days = { $value } д
+posts-duration-minutes = { $value } мин
+posts-duration-delete-48h = 48 ч (47:50)
+posts-duration-prompt = Пришлите срок: например 36, 36ч, 90мин или 3д.
+posts-duration-invalid = Не понял срок. Пример: 36ч или 2д.
+posts-duration-cancelled = Ввод отменён.
+posts-lifecycle-issue-lifecycle-minutes-out-of-range = Срок должен быть от { $min } до { $max } минут.
+posts-lifecycle-issue-unpin-requires-pin = Сначала включите закрепление.
+posts-lifecycle-warning-delete-after-48h-reminder = Бот может удалить пост только в течение 48 часов. Позже мы пришлём напоминание удалить его вручную.
+posts-lifecycle-warning-unpin-after-delete-skipped = Пост удалится раньше, чем открепится, поэтому открепление не нужно.
+posts-lifecycle-delete-reminder = 🗑 Пост /post{ $postNo } в «{ $channel }» пора удалить из канала.
+posts-lifecycle-open-post = Открыть пост
+posts-lifecycle-deleted-manually = ✅ Удалил вручную
+posts-lifecycle-remind-tomorrow = ⏰ Напомнить завтра
+posts-lifecycle-marked-deleted = Отметил пост /post{ $postNo } как удалённый.
+posts-lifecycle-remind-scheduled = Напомню через сутки.
+posts-lifecycle-deleted = 🗑 Пост /post{ $postNo } удалён из «{ $channel }».
+posts-lifecycle-rights-missing = Не получилось: у бота нет прав в «{ $channel }» ({ $rights }).
+posts-lifecycle-failed = Не получилось выполнить «{ $step }» для /post{ $postNo }.
+posts-lifecycle-step-pin = закрепление
+posts-lifecycle-step-unpin = открепление
+posts-lifecycle-step-delete = удаление
+posts-lifecycle-step-delete-reminder = напоминание об удалении
+
+## Recurring posts
+posts-repeat-button = 🔁 Повтор
+posts-repeat-daily = Каждый день в { $time }
+posts-repeat-every-hours = Каждые { $hours } ч
+posts-repeat-every-days = Каждые { $days } дн. в { $time }
+posts-repeat-weekdays = По дням: { $days } в { $time }
+posts-repeat-pick-days = Выберите дни недели
+posts-repeat-save = Сохранить
+posts-repeat-limit = Ограничить…
+posts-repeat-off = Выключить повтор
+posts-repeat-next = Ближайшие повторы: { $dates }
+posts-repeat-summary = 🔁 { $rule }
+posts-repeat-until = до { $date }
+posts-repeat-count = { $count } раз
+posts-repeat-child-of = Повтор поста /post{ $parentNo }
+posts-repeat-hours-prompt = Через сколько часов повторять? Число от 1 до 168.
+posts-repeat-limit-prompt = Пришлите дату окончания (31.12) или число повторов (10 раз).
+posts-repeat-issue-repeat-invalid-interval = Интервал вне допустимых границ.
+posts-repeat-issue-repeat-invalid-time = Время в формате ЧЧ:ММ.
+posts-repeat-issue-repeat-invalid-until = Дата окончания уже прошла.
+posts-repeat-issue-repeat-invalid-count = Число повторов от 1 до 365.
+posts-repeat-not-for-child = Повтор настраивается у исходного поста.
+posts-weekday-short =
+    { $day ->
+        [0] Пн
+        [1] Вт
+        [2] Ср
+        [3] Чт
+        [4] Пт
+        [5] Сб
+       *[6] Вс
+    }
+
+## Send options, forum topics, batch editing
+posts-options-silent-on = 🔕 Без звука: да
+posts-options-silent-off = 🔔 Без звука: нет
+posts-options-protect-on = 🔒 Запрет пересылки: да
+posts-options-protect-off = 🔓 Запрет пересылки: нет
+posts-options-published-locked = Пост уже опубликован: настройка применится только к новым публикациям.
+posts-options-topic = 🧵 Тема: { $topic }
+posts-options-topic-general = Общая
+posts-topic-not-found = Тема для /post{ $postNo } удалена в группе. Выберите другую тему.
+posts-batch-button = ☑️ Выбрать несколько
+posts-batch-selected = Выбрано: { $count } из { $limit }
+posts-batch-limit = Можно выбрать не больше { $limit } постов.
+posts-batch-shift = Сдвинуть на { $delta }
+posts-batch-shift-custom = Сдвиг…
+posts-batch-shift-prompt = На сколько сдвинуть? Например +2ч, -1д, 30мин.
+posts-batch-pin-on = 📌 Закреплять
+posts-batch-pin-off = Не закреплять
+posts-batch-delete-after = 🗑 Удалить через { $duration }
+posts-batch-delete-off = Не удалять
+posts-batch-silent-on = 🔕 Без звука
+posts-batch-silent-off = 🔔 Со звуком
+posts-batch-cancel = ✖️ Отменить выбранные
+posts-batch-cancel-confirm = Отменить { $count } постов?
+posts-batch-clear = Снять выбор
+posts-batch-done = Готово
+posts-batch-result = Изменено: { $changed }. Пропущено: { $skipped }.
+posts-batch-skip-not-scheduled = /post{ $postNo }: не запланирован
+posts-batch-skip-forbidden = /post{ $postNo }: нет прав
+posts-batch-skip-in-past = /post{ $postNo }: время уже прошло
+posts-batch-skip-invalid-options = /post{ $postNo }: недопустимые настройки
+posts-batch-skip-not-found = /post{ $postNo }: не найден
+posts-batch-skip-failed = /post{ $postNo }: ошибка, попробуйте ещё раз

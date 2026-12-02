@@ -49,6 +49,12 @@ export const postRepository = {
     return row ?? null;
   },
 
+  /** A post by id without a tenant filter, for jobs that carry only the id. */
+  async findPostByIdForJob(db: DbOrTx, id: string): Promise<PostRow | null> {
+    const [row] = await db.select().from(posts).where(eq(posts.id, id));
+    return row ?? null;
+  },
+
   /** Locks the row inside a job transaction; no tenant filter (the job knows only the id). */
   async findPostByIdForUpdate(tx: Transaction, id: string): Promise<PostRow | null> {
     const [row] = await tx.select().from(posts).where(eq(posts.id, id)).for("update");
@@ -172,6 +178,44 @@ export const postRepository = {
     return rows.map((row) => ({ ...row.post, noteTitle: row.noteTitle }));
   },
 
+  /** Locks a post for a lifecycle job; the job knows the tenant from the row. */
+  async lockForLifecycle(tx: Transaction, tenantId: string, id: string): Promise<PostRow | null> {
+    const [row] = await tx
+      .select()
+      .from(posts)
+      .where(and(eq(posts.tenantId, tenantId), eq(posts.id, id)))
+      .for("update");
+    return row ?? null;
+  },
+
+  async markPinned(db: DbOrTx, tenantId: string, id: string, at: Date): Promise<PostRow | null> {
+    return setLifecycle(db, tenantId, id, { pinnedAt: at });
+  },
+
+  async markUnpinned(db: DbOrTx, tenantId: string, id: string, at: Date): Promise<PostRow | null> {
+    return setLifecycle(db, tenantId, id, { unpinnedAt: at });
+  },
+
+  /** `source` only selects the event the caller writes; the row change is the same. */
+  async markDeleted(
+    db: DbOrTx,
+    tenantId: string,
+    id: string,
+    at: Date,
+    _source: "job" | "manual" | "external",
+  ): Promise<PostRow | null> {
+    return setLifecycle(db, tenantId, id, { deletedAt: at, status: "deleted" });
+  },
+
+  async markDeleteReminded(
+    db: DbOrTx,
+    tenantId: string,
+    id: string,
+    at: Date,
+  ): Promise<PostRow | null> {
+    return setLifecycle(db, tenantId, id, { deleteRemindedAt: at });
+  },
+
   async deletePost(db: DbOrTx, tenantId: string, id: string): Promise<boolean> {
     const rows = await db
       .delete(posts)
@@ -180,3 +224,19 @@ export const postRepository = {
     return rows.length > 0;
   },
 };
+
+async function setLifecycle(
+  db: DbOrTx,
+  tenantId: string,
+  id: string,
+  patch: Partial<
+    Pick<PostRow, "pinnedAt" | "unpinnedAt" | "deletedAt" | "deleteRemindedAt" | "status">
+  >,
+): Promise<PostRow | null> {
+  const [row] = await db
+    .update(posts)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(and(eq(posts.tenantId, tenantId), eq(posts.id, id)))
+    .returning();
+  return row ?? null;
+}

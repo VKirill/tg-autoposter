@@ -1,5 +1,5 @@
 import { QueueEvents, type Job, type Queue } from "bullmq";
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import type { Message, MessageEntity, Update, User } from "grammy/types";
 import type { Redis } from "ioredis";
 
@@ -13,12 +13,26 @@ import {
   createQueue,
   createRedisConnection,
 } from "../../src/infrastructure/queue/index.js";
-import { notes, posts, type NoteRow, type PostRow } from "../../src/modules/posts/schema.js";
+import { channels, type ChannelRow } from "../../src/modules/channels/schema.js";
+import {
+  notes,
+  postEvents,
+  posts,
+  type NoteRow,
+  type PostRow,
+} from "../../src/modules/posts/schema.js";
 import type { ManualClock } from "../../src/shared/index.js";
 import { TEST_REDIS_URL, testConfig } from "../setup/services.js";
-import { deliver, type ChannelTestEnv } from "./channel-fixtures.js";
-import type { FakeBot, FakeBotApi } from "./fake-bot-api.js";
-import type { TestDatabase } from "./test-database.js";
+import {
+  connectTestChannel,
+  createTenantWithBot,
+  deliver,
+  pressButton,
+  type ChannelTestEnv,
+} from "./channel-fixtures.js";
+import { startFakeBotApi, type FakeBot, type FakeBotApi } from "./fake-bot-api.js";
+import { createTestDatabase, type TestDatabase } from "./test-database.js";
+import type { BotRightName } from "../../src/modules/channels/models/channel-rights.js";
 
 /** Webhook server and worker on one fresh database, with queue handles for assertions. */
 export interface PostingApp {
@@ -27,6 +41,7 @@ export interface PostingApp {
   readonly publish: Queue;
   readonly lifecycle: Queue;
   readonly publishEvents: QueueEvents;
+  readonly lifecycleEvents: QueueEvents;
   close(): Promise<void>;
 }
 
@@ -70,6 +85,10 @@ export async function startPostingApp(input: {
   });
   const publishEvents = new QueueEvents(QUEUE_NAMES.publish, { connection: eventsConnection });
   await publishEvents.waitUntilReady();
+  const lifecycleEvents = new QueueEvents(QUEUE_NAMES.postLifecycle, {
+    connection: eventsConnection,
+  });
+  await lifecycleEvents.waitUntilReady();
 
   return {
     app,
@@ -77,10 +96,12 @@ export async function startPostingApp(input: {
     publish,
     lifecycle,
     publishEvents,
+    lifecycleEvents,
     async close() {
       await worker.lifecycle.shutdown("SIGTERM");
       await app.lifecycle.shutdown("SIGTERM");
       await publishEvents.close();
+      await lifecycleEvents.close();
       await closeRedis(eventsConnection);
       await publish.close();
       await lifecycle.close();
@@ -197,4 +218,131 @@ export async function runPublishJob(
   if (!job) throw new Error(`no publish job for ${postId}`);
   if ((await job.getState()) === "delayed") await job.promote();
   return job.waitUntilFinished(app.publishEvents, timeoutMs);
+}
+
+/** Promotes a job if it is delayed and waits until it finishes. */
+export async function finishJob(
+  queue: Queue,
+  events: QueueEvents,
+  jobId: string,
+  timeoutMs = 10_000,
+): Promise<unknown> {
+  const job = (await queue.getJob(jobId)) as Job | undefined;
+  if (!job) throw new Error(`no job ${jobId} in ${queue.name}`);
+  if ((await job.getState()) === "delayed") await job.promote();
+  try {
+    return await job.waitUntilFinished(events, timeoutMs);
+  } catch (error) {
+    const fresh = (await queue.getJob(jobId)) as Job | undefined;
+    throw new Error(`job ${jobId} did not finish: ${fresh?.failedReason ?? String(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+export async function eventsOf(db: Database, postId: string): Promise<string[]> {
+  const rows = await db
+    .select({ type: postEvents.type })
+    .from(postEvents)
+    .where(eq(postEvents.postId, postId))
+    .orderBy(asc(postEvents.at));
+  return rows.map((row) => row.type);
+}
+
+export const FULL_CHANNEL_RIGHTS: readonly BotRightName[] = [
+  "can_post_messages",
+  "can_edit_messages",
+  "can_delete_messages",
+  "can_invite_users",
+];
+
+export const FULL_FORUM_RIGHTS: readonly BotRightName[] = [
+  "can_delete_messages",
+  "can_pin_messages",
+  "can_manage_topics",
+  "can_invite_users",
+];
+
+/** One tenant bot with one connected chat, both processes running, calls cleared. */
+export interface PostingFixture {
+  readonly fake: FakeBotApi;
+  readonly testDb: TestDatabase;
+  readonly posting: PostingApp;
+  readonly env: ChannelTestEnv;
+  readonly bot: FakeBot;
+  readonly channel: ChannelRow;
+  db(): Database;
+  /** Sends content as `user` and returns the new draft post. */
+  draftFrom(user: User, update: Update): Promise<PostRow>;
+  /** Publishes now through the draft menu and the real `publish` job. */
+  publishNow(user: User, post: PostRow): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+let nextFixtureChatId = -1_009_600_000_000;
+
+export async function createPostingFixture(options: {
+  logger: Logger;
+  clock: ManualClock;
+  owner: User;
+  adminId: number;
+  channelKind?: "channel" | "forum" | "supergroup";
+  title?: string;
+}): Promise<PostingFixture> {
+  const kind = options.channelKind ?? "channel";
+  const fake = await startFakeBotApi();
+  const testDb = await createTestDatabase(options.logger);
+  const primary = fake.addBot({ username: "primary_bot", canManageBots: true });
+  const posting = await startPostingApp({
+    fake,
+    testDb,
+    logger: options.logger,
+    clock: options.clock,
+    primary,
+    adminId: options.adminId,
+  });
+  const env: ChannelTestEnv = { fake, app: posting.app, primary };
+  const bot = await createTenantWithBot(env, options.owner, "tenant_bot");
+  nextFixtureChatId -= 1;
+  const chatId = nextFixtureChatId;
+  await connectTestChannel(env, bot, {
+    chatId,
+    kind,
+    title: options.title ?? "Main",
+    rights: kind === "channel" ? FULL_CHANNEL_RIGHTS : FULL_FORUM_RIGHTS,
+    from: options.owner,
+  });
+  const db = () => testDb.handle.db;
+  const [channel] = await db().select().from(channels).where(eq(channels.telegramChatId, chatId));
+  if (!channel) throw new Error(`channel ${chatId} not connected`);
+  fake.clearCalls();
+
+  return {
+    fake,
+    testDb,
+    posting,
+    env,
+    bot,
+    channel,
+    db,
+    async draftFrom(_user, update) {
+      const before = (await latestPost(db()))?.number ?? 0;
+      await deliver(env, bot, update);
+      return waitFor(async () => {
+        const post = await latestPost(db());
+        return post && post.number > before ? post : null;
+      });
+    },
+    async publishNow(user, post) {
+      await pressButton(env, bot, user, `p|${post.number}|nowok`);
+      return runPublishJob(posting, post.id);
+    },
+    async close() {
+      // Stop the processes first: a failed assertion must not leave a worker
+      // that takes the next test's jobs from the shared queue.
+      await posting.close();
+      await fake.close();
+      await testDb.drop();
+    },
+  };
 }

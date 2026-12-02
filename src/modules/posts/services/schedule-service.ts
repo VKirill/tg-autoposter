@@ -46,6 +46,8 @@ export interface ScheduleServiceDeps {
   readonly canEdit: (tenant: TenantContext, post: PostRow) => Promise<boolean>;
   readonly logger: Logger;
   readonly clock: Clock;
+  /** Stops a recurring series when its parent is cancelled (Task 27). */
+  readonly repeat?: { stopRepeat(postId: string, reason: "parent_cancelled"): Promise<void> };
 }
 
 type PostResult = Promise<Result<PostRow, DomainError>>;
@@ -277,6 +279,7 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
       if (!updated.ok) return updated;
       log.info({ ...tenantLogContext(tenant), postId }, "post cancelled");
       await deps.followUps.afterUnschedule(post);
+      if (post.options.repeat) await deps.repeat?.stopRepeat(postId, "parent_cancelled");
       return updated;
     },
 

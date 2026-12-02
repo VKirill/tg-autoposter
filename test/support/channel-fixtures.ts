@@ -29,7 +29,11 @@ export async function createTenantWithBot(
   username: string,
 ): Promise<FakeBot> {
   const bot = env.fake.addBot({ username });
-  await deliver(env, env.primary, callbackQuery(owner, "tn|paste"));
+  await deliver(
+    env,
+    env.primary,
+    callbackQuery(owner, "tn|paste", { chatId: owner.id, messageId: 1 }),
+  );
   const paste = privateText(owner, bot.token);
   env.fake.rememberMessage(owner.id, paste.message?.message_id ?? 0);
   await deliver(env, env.primary, paste);

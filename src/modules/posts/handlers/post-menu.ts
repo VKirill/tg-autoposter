@@ -40,7 +40,16 @@ export function buildDraftKeyboard(
         { text: `✏️ ${t("posts-btn-edit")}`, callback_data: postCb(n, "edit") },
         { text: `🗑 ${t("posts-btn-delete")}`, callback_data: postCb(n, "del") },
       ],
+      [settingsButton(t, n)],
     ],
+  };
+}
+
+/** "⚙️ Settings" row: pin, unpin, delete and send options (`po|<n>|menu`). */
+export function settingsButton(t: Translate, postNumber: number): InlineKeyboardButton {
+  return {
+    text: `⚙️ ${t("posts-btn-settings")}`,
+    callback_data: encodeCallbackData("po", postNumber, "menu"),
   };
 }
 

@@ -91,6 +91,14 @@ export function registerScheduleList(composer: Composer<BotContext>, deps: PostH
       }
       keyboard.push(row);
     }
+    if (plan.items.length > 0) {
+      keyboard.push([
+        {
+          text: ctx.t("posts-batch-button"),
+          callback_data: encodeCallbackData("bm", channelNo, String(plan.page)),
+        },
+      ]);
+    }
     await showMenu(ctx, lines.join("\n"), { inline_keyboard: keyboard });
   }
 

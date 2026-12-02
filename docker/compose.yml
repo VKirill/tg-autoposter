@@ -9,13 +9,11 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+# All app services share one image. Only `migrate` declares `build`, so the image is
+# built once; parallel builds of one tag collide ("image already exists").
 x-app: &app
   image: tg-autoposter-app:${IMAGE_TAG:-latest}
-  build:
-    context: ..
-    dockerfile: docker/Dockerfile
-    args:
-      APP_VERSION: ${APP_VERSION:-dev}
+  pull_policy: never
   env_file: ${APP_ENV_FILE:-../.env}
   environment:
     NODE_ENV: production
@@ -58,6 +56,12 @@ services:
 
   migrate:
     <<: *app
+    pull_policy: missing
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
     command: ["node", "dist/apps/migrate.js"]
     restart: "no"
     depends_on:

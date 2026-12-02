@@ -66,9 +66,20 @@ CI never runs on the self-hosted runner, so fork pull requests cannot reach OVH.
 2. Tag the running image `tg-autoposter-app:latest` as `:previous`.
 3. Build the new image with `APP_VERSION=<sha>`.
 4. `docker compose up -d`; `migrate` runs before the app services.
-5. Wait up to 60 s for `http://127.0.0.1:3460/readyz`.
-6. Fetch `https://tg.vechkasov.ru/healthz` and compare `version` with the SHA.
+5. Wait up to `READY_TIMEOUT_S` (60 s) for `http://127.0.0.1:<HTTP_HOST_PORT>/readyz`.
+6. Fetch `$PUBLIC_URL/healthz` and compare `version` with the SHA.
 7. On success, record the SHA in `.deployed-version`.
+
+The script reads these variables:
+
+| Variable          | Default                                 | Set by                        | Purpose                                                                                                           |
+| ----------------- | --------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `APP_VERSION`     | none, required                          | `deploy.yml` (`github.sha`)   | Version baked into the image and expected from `/healthz`                                                         |
+| `DEPLOY_DIR`      | `/home/ubuntu/apps/tools/tg-autoposter` | `deploy.yml`                  | Directory the checkout is synced into; holds `.env` and `.deployed-version`                                       |
+| `PUBLIC_URL`      | `https://tg.vechkasov.ru`               | `deploy.yml`                  | Base URL for the public `/healthz` version check through Angie                                                    |
+| `READY_TIMEOUT_S` | `60`                                    | default only                  | Seconds to wait for the local `/readyz` before rolling back                                                       |
+| `HTTP_HOST_PORT`  | `3460`                                  | `.env` in `DEPLOY_DIR`        | Host port of the local `/readyz` check; same value Compose publishes on `127.0.0.1`                               |
+| `IMAGE_TAG`       | `latest`                                | the script, passed to Compose | Tag of `tg-autoposter-app` used by every service in `docker/compose.yml`; rollback retags `:previous` as this tag |
 
 If any step from the build on fails, the script prints the last 100 log lines of the stack, retags `:previous` as `:latest`, starts it again with the previous version and fails the job. Migrations are not reverted, so keep them backward compatible with the previous release.
 

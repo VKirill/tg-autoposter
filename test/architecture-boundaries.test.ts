@@ -23,7 +23,8 @@ async function restrictedSyntax(code: string, filePath: string): Promise<string[
     .map((message) => message.message);
 }
 
-describe("architecture boundaries", () => {
+// The first lint call loads the ESLint config and parsers; under machine load it exceeds 5 s.
+describe("architecture boundaries", { timeout: 30_000 }, () => {
   it("rejects infrastructure → modules (fixture)", async () => {
     const fixture = await readFile(
       new URL("./fixtures/boundaries/bad-import.ts", import.meta.url),

@@ -41,6 +41,7 @@ import {
   createUpdateDedupe,
   registerWebhookRoute,
   type BotRegistry,
+  type BotRuntimeControl,
 } from "../infrastructure/telegram/index.js";
 import {
   createBotCredentialsProvider,
@@ -51,6 +52,7 @@ import {
   type UpdatesTarget,
 } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
+import { createAdminModule } from "../modules/admin/index.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
 import {
@@ -70,6 +72,7 @@ import {
   type AudienceNotifier,
 } from "../modules/audience/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
+import { createBotRuntimeControl } from "./bot-runtime.js";
 import { createBotPipeline } from "./bot-pipeline.js";
 import { createTenantDirectory } from "./tenant-directory.js";
 import { Lifecycle } from "./lifecycle.js";
@@ -170,6 +173,7 @@ export async function startWebhookServer(
     const dedupe = createUpdateDedupe(redis, logger);
     const updates = updatesTargetOf(config);
 
+    const runtimeRef: { current: BotRuntimeControl | undefined } = { current: undefined };
     const tenants = createTenantsModule({
       db: database.db,
       config: {
@@ -200,7 +204,15 @@ export async function startWebhookServer(
             },
           }
         : {}),
+      runtime: () => runtimeRef.current,
       ...(options.clock ? { clock: options.clock } : {}),
+    });
+    runtimeRef.current = createBotRuntimeControl({
+      registry,
+      botService: tenants.bots,
+      updatesMode: updates.mode,
+      polling,
+      logger,
     });
 
     const getBotApi = createBotApiProvider(registry);
@@ -258,6 +270,21 @@ export async function startWebhookServer(
     lifecycle.register(`queue:${QUEUE_NAMES.stats}`, () => statsQueue.close());
     const notificationsQueue = createQueue(QUEUE_NAMES.notifications, redis);
     lifecycle.register(`queue:${QUEUE_NAMES.notifications}`, () => notificationsQueue.close());
+    const systemQueue = createQueue(QUEUE_NAMES.system, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.system}`, () => systemQueue.close());
+    const maintenanceQueue = createQueue(QUEUE_NAMES.maintenance, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.maintenance}`, () => maintenanceQueue.close());
+    const allQueues = {
+      [QUEUE_NAMES.system]: systemQueue,
+      [QUEUE_NAMES.publish]: publishQueue,
+      [QUEUE_NAMES.postLifecycle]: postLifecycleQueue,
+      [QUEUE_NAMES.media]: mediaQueue,
+      [QUEUE_NAMES.stats]: statsQueue,
+      [QUEUE_NAMES.audience]: audienceQueue,
+      [QUEUE_NAMES.integrations]: integrationsQueue,
+      [QUEUE_NAMES.notifications]: notificationsQueue,
+      [QUEUE_NAMES.maintenance]: maintenanceQueue,
+    };
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -406,6 +433,23 @@ export async function startWebhookServer(
     for (const section of integrations.cardSections) channels.registerChannelCardSection(section);
     menuRegistry.add(integrations.menuSections);
 
+    const admin = createAdminModule({
+      db: database.db,
+      redis,
+      logger,
+      config,
+      i18n,
+      queues: allQueues,
+      tenants,
+      channels,
+      posts,
+      registry,
+      rateLimiter,
+      ...(runtimeRef.current ? { runtime: runtimeRef.current } : {}),
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+    menuRegistry.add(admin.menuSections);
+
     // Module composers in index.md order: channels first, posts last.
     const pipeline = createBotPipeline({
       i18n,
@@ -420,6 +464,7 @@ export async function startWebhookServer(
         audience.composer,
         analytics.composer,
         integrations.composer,
+        admin.composer,
         posts.composer,
       ],
     });

@@ -36,6 +36,7 @@ import {
   createSystemProcessor,
   createWorker,
   removeScheduler,
+  withBotGuard,
   upsertScheduler,
   type JobRegistration,
   type QueueName,
@@ -48,6 +49,7 @@ import {
   createMenuRegistry,
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
+import { createAdminModule } from "../modules/admin/index.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
@@ -179,7 +181,7 @@ export async function startWorker(
       ...(options.clock ? { clock: options.clock } : {}),
     });
 
-    const getBotApi = createBotApiProvider(registry);
+    const getBotApi = createBotApiProvider(registry, { requireBot: true });
     const tenantDirectory = createTenantDirectory(tenants);
     const channels = createChannelsModule({
       db: database.db,
@@ -391,6 +393,32 @@ export async function startWorker(
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();
 
+    const allQueues = {
+      [QUEUE_NAMES.system]: producer(QUEUE_NAMES.system),
+      [QUEUE_NAMES.publish]: producer(QUEUE_NAMES.publish),
+      [QUEUE_NAMES.postLifecycle]: producer(QUEUE_NAMES.postLifecycle),
+      [QUEUE_NAMES.media]: producer(QUEUE_NAMES.media),
+      [QUEUE_NAMES.stats]: producer(QUEUE_NAMES.stats),
+      [QUEUE_NAMES.audience]: producer(QUEUE_NAMES.audience),
+      [QUEUE_NAMES.integrations]: producer(QUEUE_NAMES.integrations),
+      [QUEUE_NAMES.notifications]: producer(QUEUE_NAMES.notifications),
+      [QUEUE_NAMES.maintenance]: producer(QUEUE_NAMES.maintenance),
+    };
+    const admin = createAdminModule({
+      db: database.db,
+      redis: queueRedis,
+      logger,
+      config,
+      i18n,
+      queues: allQueues,
+      tenants,
+      channels,
+      posts,
+      registry,
+      rateLimiter,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
+
     const jobs: readonly JobRegistration[] = [
       ...tenants.jobs,
       ...channels.jobs,
@@ -399,6 +427,7 @@ export async function startWorker(
       ...audience.jobs,
       ...analytics.jobs,
       ...integrations.jobs,
+      ...admin.jobs,
       ...posts.jobs,
     ];
     const schedulers: readonly SchedulerRegistration[] = [
@@ -407,6 +436,7 @@ export async function startWorker(
       ...templates.schedulers,
       ...analytics.schedulers,
       ...integrations.schedulers,
+      ...admin.schedulers,
       ...posts.schedulers,
     ];
     for (const name of new Set<QueueName>([
@@ -444,7 +474,7 @@ export async function startWorker(
     for (const name of new Set(jobs.map((job) => job.queue))) {
       const worker = createWorker({
         queue: name,
-        processor: createDispatchingProcessor(name, jobs, logger),
+        processor: withBotGuard(createDispatchingProcessor(name, jobs, logger), logger),
         connection,
         logger,
         concurrency: SERIAL_QUEUES.has(name) ? 1 : (CONCURRENCY[name] ?? 5),

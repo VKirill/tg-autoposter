@@ -34,6 +34,7 @@ export {
   type RateLimitDecision,
 } from "./bot-rate-limiter.js";
 export { deferJob } from "./defer-job.js";
+export { withBotGuard } from "./bot-guard.js";
 export {
   createDispatchingProcessor,
   type JobRegistration,

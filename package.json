@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "description": "Multi-tenant Telegram autoposting service: scheduling, pinning and auto-deleting channel posts.",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/VKirill/tg-autoposter.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24 <25"

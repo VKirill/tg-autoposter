@@ -12,11 +12,16 @@ import type {
   WebhookSecretVerifier,
 } from "../../../infrastructure/telegram/index.js";
 import { botRepository } from "../repositories/bot-repository.js";
+import { tenantRepository } from "../repositories/tenant-repository.js";
 import type { BotRow } from "../schema.js";
 
-/** Bots that may run: active ones and ones with a transient error. */
+/** Only active bots of active tenants may run. */
 function isRunnable(row: BotRow): boolean {
-  return row.status === "active" || row.status === "error";
+  return row.status === "active";
+}
+
+async function tenantIsActive(db: Database, tenantId: string): Promise<boolean> {
+  return (await tenantRepository.findById(db, tenantId))?.status === "active";
 }
 
 /** Feeds the bot registry with decrypted tokens. Tokens never reach the logs. */
@@ -29,7 +34,7 @@ export function createBotCredentialsProvider(deps: {
   return {
     async load(botId) {
       const row = await botRepository.findById(deps.db, botId);
-      if (!row || !isRunnable(row)) return null;
+      if (!row || !isRunnable(row) || !(await tenantIsActive(deps.db, row.tenantId))) return null;
       let token: string;
       try {
         token = deps.secretBox.decrypt(row.encryptedToken);
@@ -66,6 +71,7 @@ export function createWebhookSecretVerifier(deps: {
     async verify(botId, secret) {
       const row = await botRepository.findById(deps.db, botId);
       if (!row || !isRunnable(row) || !row.webhookSecretHash) return false;
+      if (!(await tenantIsActive(deps.db, row.tenantId))) return false;
       return verifyWebhookSecret(secret, row.webhookSecretHash);
     },
   };

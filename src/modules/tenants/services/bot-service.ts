@@ -4,7 +4,7 @@ import type { Api } from "grammy";
 import type { BotFullInfo } from "grammy/types";
 
 import type { SecretBox } from "../../../infrastructure/crypto/index.js";
-import type { Database } from "../../../infrastructure/db/index.js";
+import type { Database, DbOrTx } from "../../../infrastructure/db/index.js";
 import type { I18n } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import {
@@ -15,13 +15,14 @@ import {
   type ApiFactory,
   type BotRecordView,
   type BotRegistry,
+  type BotRuntimeControl,
 } from "../../../infrastructure/telegram/index.js";
 import {
   err,
   ok,
   systemClock,
   type Clock,
-  type DomainError,
+  DomainError,
   type Result,
   type TenantContext,
 } from "../../../shared/index.js";
@@ -74,6 +75,20 @@ export interface BotService {
   getBotByTelegramId(telegramBotId: number): Promise<BotView | null>;
   /** System: status and error fields from the webhook health check. */
   applyHealth(botId: string, update: BotHealthUpdate): Promise<void>;
+  /** Instance admin: disable one non-primary bot everywhere. */
+  disableBot(botId: string, actorId: number): Promise<BotView>;
+  /** Instance admin: enable one disabled bot and restore its updates. */
+  enableBot(botId: string, actorId: number): Promise<BotView>;
+  /** Instance admin: disable/enable a tenant; bot rows keep their own status. */
+  setTenantStatus(
+    tenantId: string,
+    status: "active" | "disabled",
+    actorId: number,
+  ): Promise<{ bots: number }>;
+  /** Runtime control only: an API object even while the bot is administratively disabled. */
+  getApiForRuntime(botId: string): Promise<Api | null>;
+  /** Runtime control only: re-register webhook updates and store the new secret hash. */
+  registerRuntimeUpdates(botId: string): Promise<void>;
   getBot(tenantId: string, botId: string): Promise<BotView | null>;
   getBotSystem(botId: string): Promise<BotView | null>;
   listTenantBots(tenantId: string): Promise<readonly BotView[]>;
@@ -95,6 +110,8 @@ export interface BotServiceDeps {
   readonly registry: BotRegistry;
   readonly i18n: I18n;
   readonly hooks?: BotLifecycleHooks;
+  /** Lazy because the runtime control is built after the tenants module. */
+  readonly runtime?: () => BotRuntimeControl | undefined;
   readonly logger: Logger;
   readonly clock?: Clock;
 }
@@ -261,6 +278,57 @@ export function createBotService(deps: BotServiceDeps): BotService {
     if (!row) return err(tenantsErrors.botNotFound());
     if (!MANAGE_ROLES.has(tenant.role)) return err(tenantsErrors.forbidden());
     return ok(row);
+  }
+
+  async function primaryBotId(dbOrTx: DbOrTx): Promise<string | null> {
+    return instanceSettingsRepository.get<string>(dbOrTx, INSTANCE_SETTING_KEYS.primaryBotId);
+  }
+
+  function forbiddenPrimary(): DomainError {
+    return new DomainError("primary_bot_forbidden", "admin-cannot-disable-primary");
+  }
+
+  async function runtimeControl(): Promise<BotRuntimeControl | undefined> {
+    return deps.runtime?.();
+  }
+
+  async function detachAfterCommit(row: BotRow): Promise<void> {
+    const runtime = await runtimeControl();
+    if (!runtime) return;
+    try {
+      await runtime.detach(row.id);
+    } catch (error) {
+      log.warn({ botId: row.id, err: error }, "bot detach failed");
+    }
+  }
+
+  async function attachAfterCommit(row: BotRow): Promise<void> {
+    const runtime = await runtimeControl();
+    if (!runtime) return;
+    try {
+      await runtime.attach(row.id);
+    } catch (error) {
+      await botRepository.update(db, row.id, {
+        status: "error",
+        lastError: "attach_failed",
+        lastErrorAt: clock.now(),
+      });
+      registry.invalidate(row.id);
+      log.error({ botId: row.id, err: error }, "bot attach failed");
+      throw error;
+    }
+  }
+
+  async function apiRegardlessOfStatus(row: BotRow): Promise<Api | null> {
+    try {
+      return apiFactory.createApi(
+        secretBox.decrypt(row.encryptedToken),
+        log.child({ botId: row.id }),
+      );
+    } catch (error) {
+      log.warn({ botId: row.id, err: error }, "runtime api unavailable");
+      return null;
+    }
   }
 
   return {
@@ -488,6 +556,100 @@ export function createBotService(deps: BotServiceDeps): BotService {
           "bot health status changed",
         );
       }
+    },
+
+    async disableBot(botId, actorId) {
+      const updated = await db.transaction(async (tx) => {
+        const row = await botRepository.findById(tx, botId);
+        if (!row) throw tenantsErrors.botNotFound();
+        if (row.kind === "primary" || (await primaryBotId(tx)) === row.id) throw forbiddenPrimary();
+        await botRepository.update(tx, botId, { status: "disabled" });
+        return { ...row, status: "disabled" as const };
+      });
+      log.info({ adminId: actorId, botId, tenantId: updated.tenantId }, "bot disabled by admin");
+      await detachAfterCommit(updated);
+      return toBotView(updated);
+    },
+
+    async enableBot(botId, actorId) {
+      const updated = await db.transaction(async (tx) => {
+        const row = await botRepository.findById(tx, botId);
+        if (!row) throw tenantsErrors.botNotFound();
+        if (row.kind === "primary" || (await primaryBotId(tx)) === row.id) throw forbiddenPrimary();
+        await botRepository.update(tx, botId, {
+          status: "active",
+          lastError: null,
+          lastErrorAt: null,
+        });
+        return {
+          ...row,
+          status: "active" as const,
+          lastError: null,
+          lastErrorAt: null,
+        };
+      });
+      try {
+        await attachAfterCommit(updated);
+      } catch (error) {
+        throw new DomainError("bot_attach_failed", "admin-action-failed", {}, { cause: error });
+      }
+      log.info({ adminId: actorId, botId, tenantId: updated.tenantId }, "bot enabled by admin");
+      return toBotView(updated);
+    },
+
+    async setTenantStatus(tenantId, status, actorId) {
+      const result = await db.transaction(async (tx) => {
+        const tenant = await tenantRepository.findById(tx, tenantId);
+        if (!tenant) throw new DomainError("tenant_not_found", "common-error-not-found");
+        const instanceTenantId = await instanceSettingsRepository.get<string>(
+          tx,
+          INSTANCE_SETTING_KEYS.instanceTenantId,
+        );
+        if (tenantId === instanceTenantId) throw forbiddenPrimary();
+        await tenantRepository.setStatus(tx, tenantId, status);
+        const rows = await botRepository.listByTenant(tx, tenantId);
+        return { rows, tenant };
+      });
+      const affected = result.rows.filter(
+        (row) => row.status === "active" || row.status === "error",
+      );
+      if (status === "disabled") {
+        for (const row of affected) await detachAfterCommit(row);
+        log.info({ adminId: actorId, tenantId, bots: affected.length }, "tenant disabled by admin");
+      } else {
+        const failures: unknown[] = [];
+        for (const row of affected) {
+          try {
+            await attachAfterCommit(row);
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+        if (failures.length > 0) {
+          throw new DomainError(
+            "bot_attach_failed",
+            "admin-action-failed",
+            {},
+            { cause: failures[0] },
+          );
+        }
+        log.info({ adminId: actorId, tenantId, bots: affected.length }, "tenant enabled by admin");
+      }
+      return { bots: affected.length };
+    },
+
+    async getApiForRuntime(botId) {
+      const row = await botRepository.findById(db, botId);
+      return row ? apiRegardlessOfStatus(row) : null;
+    },
+
+    async registerRuntimeUpdates(botId) {
+      const row = await botRepository.findById(db, botId);
+      if (!row) throw tenantsErrors.botNotFound();
+      const api = await apiRegardlessOfStatus(row);
+      if (!api) throw new Error("bot token unavailable");
+      const registration = await registerUpdates(api, botId, deps.updates);
+      await botRepository.update(db, botId, registration);
     },
 
     async getBotByTelegramId(telegramBotId) {

@@ -8,6 +8,7 @@ import type {
   ApiFactory,
   BotContext,
   BotRegistry,
+  BotRuntimeControl,
   MenuRegistry,
   MenuSection,
   PendingInputStore,
@@ -31,6 +32,10 @@ import {
   type BotService,
 } from "./services/bot-service.js";
 import { createInstanceService, type InstanceService } from "./services/instance-service.js";
+import {
+  createTenantInstanceQueries,
+  type TenantInstanceQueries,
+} from "./services/instance-queries.js";
 import { createOnboardingService } from "./services/onboarding-service.js";
 import { createOwnerNotifier, type OwnerNotifier } from "./services/owner-notifier.js";
 import { createWebhookHealthJob, webhookHealthScheduler } from "./jobs/webhook-health-job.js";
@@ -58,6 +63,7 @@ export {
 } from "./services/bot-credentials.js";
 export type { BotLifecycleHooks, BotService, BotTarget, BotView } from "./services/bot-service.js";
 export type { InstanceService, PrimaryAccess } from "./services/instance-service.js";
+export type { AdminBotRow, TenantInstanceQueries } from "./services/instance-queries.js";
 export type { TelegramUserService } from "./services/telegram-user-service.js";
 export type { OwnerNotifier } from "./services/owner-notifier.js";
 export { WEBHOOK_HEALTH_JOB, type WebhookHealthSummary } from "./jobs/webhook-health-job.js";
@@ -83,6 +89,8 @@ export interface TenantsModuleDeps {
   readonly pendingInput: PendingInputStore;
   readonly menuRegistry: MenuRegistry;
   readonly hooks?: BotLifecycleHooks;
+  /** Lazy runtime control used by instance-admin disable/enable actions. */
+  readonly runtime?: () => BotRuntimeControl | undefined;
   readonly logger: Logger;
   readonly clock?: Clock;
 }
@@ -104,6 +112,8 @@ export interface TenantsModule {
   readonly composer: Composer<BotContext>;
   readonly menuSections: readonly MenuSection[];
   readonly notifier: OwnerNotifier;
+  /** Instance-wide reads for the admin module; no tenant scoping. */
+  readonly instanceQueries: TenantInstanceQueries;
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
   registerMemberResolver(resolver: MemberResolver): void;
@@ -133,6 +143,7 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     registry,
     i18n,
     ...(deps.hooks ? { hooks: deps.hooks } : {}),
+    ...(deps.runtime ? { runtime: deps.runtime } : {}),
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
@@ -201,6 +212,7 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     composer,
     menuSections: TENANTS_MENU_SECTIONS,
     notifier,
+    instanceQueries: createTenantInstanceQueries(db),
     jobs: [webhookHealth.registration],
     schedulers: [webhookHealthScheduler],
     registerMemberResolver: (resolver) => access.registerMemberResolver(resolver),

@@ -10,7 +10,10 @@ import {
   type JobRegistration,
   type RateLimitChatType,
 } from "../../../infrastructure/queue/index.js";
-import { describeTelegramError } from "../../../infrastructure/telegram/index.js";
+import {
+  BotUnavailableError,
+  describeTelegramError,
+} from "../../../infrastructure/telegram/index.js";
 import { MINUTE_MS, encodeCallbackData, type Clock } from "../../../shared/index.js";
 import type {
   BotApiProvider,
@@ -442,7 +445,15 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       log.info("publish started");
       await emitChanged(claimed, "publishing");
 
-      const handle = await deps.getBotApi(channel.botId);
+      let handle;
+      try {
+        handle = await deps.getBotApi(channel.botId);
+      } catch (error) {
+        if (!(error instanceof BotUnavailableError)) throw error;
+        log.info({ code: "bot_unavailable" }, "post publish failed: bot unavailable");
+        await fail(claimed, channel, "bot_unavailable", { notify: false });
+        throw error;
+      }
       if (!handle) {
         log.error({ code: "bot_unavailable" }, "post publish failed: bot unavailable");
         return fail(claimed, channel, "bot_unavailable", { notify: false });

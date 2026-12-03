@@ -30,6 +30,10 @@ export const tenantRepository = {
     return row ?? null;
   },
 
+  async setStatus(db: DbOrTx, tenantId: string, status: "active" | "disabled"): Promise<void> {
+    await db.update(tenants).set({ status }).where(eq(tenants.id, tenantId));
+  },
+
   async setOwner(db: DbOrTx, tenantId: string, telegramUserId: number | null): Promise<void> {
     await db
       .update(tenants)

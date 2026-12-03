@@ -1,0 +1,152 @@
+# Self-hosting stack. Quick start in an empty directory:
+#   mkdir tg-autoposter && cd tg-autoposter
+#   curl -fsSLo compose.selfhost.yml https://raw.githubusercontent.com/VKirill/tg-autoposter/main/docker/compose.selfhost.yml
+#   curl -fsSLo init-env.sh https://raw.githubusercontent.com/VKirill/tg-autoposter/main/scripts/init-env.sh
+#   bash init-env.sh
+#   docker compose -f compose.selfhost.yml up -d
+# Full guide: https://github.com/VKirill/tg-autoposter/blob/main/docs/self-hosting.md
+name: tg-autoposter
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: ghcr.io/vkirill/tg-autoposter:${TG_AUTOPOSTER_VERSION:-latest}
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    HTTP_HOST: 0.0.0.0
+    HTTP_PORT: "3000"
+    DATABASE_URL: postgres://${POSTGRES_USER:-tg_autoposter}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tg_autoposter}
+    REDIS_URL: redis://redis:6379
+    MEDIA_DIR: /data/media
+  volumes:
+    - media-data:/data/media
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tg_autoposter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tg_autoposter}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ requires noeviction; AOF keeps delayed jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/apps/migrate.js"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  webhook-server:
+    <<: *app
+    volumes:
+      - media-data:/data/media
+      - telegram-bot-api-data:/var/lib/telegram-bot-api:ro
+    command: ["node", "dist/apps/webhook-server.js"]
+    ports:
+      - "127.0.0.1:${HTTP_HOST_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    volumes:
+      - media-data:/data/media
+      - telegram-bot-api-data:/var/lib/telegram-bot-api:ro
+    command: ["node", "dist/apps/worker.js"]
+    # The worker has no HTTP server; disable the image's HTTP healthcheck.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Local Bot API Server for files up to 2000 MB. Needs an app from my.telegram.org:
+  #   docker compose -f compose.selfhost.yml --profile local-bot-api up -d
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:10.5
+    profiles: ["local-bot-api"]
+    environment:
+      # Not marked required: compose interpolates all services, even inactive profiles.
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_LOCAL: "1"
+    volumes:
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+    restart: unless-stopped
+    logging: *logging
+
+  # Automatic HTTPS in front of the webhook server. Requires DOMAIN in .env:
+  #   docker compose -f compose.selfhost.yml --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:-}", "--to", "webhook-server:3000"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      webhook-server:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres-data:
+  redis-data:
+  media-data:
+  telegram-bot-api-data:
+  caddy-data:
+  caddy-config:

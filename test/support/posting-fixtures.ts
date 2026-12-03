@@ -105,11 +105,13 @@ export async function startPostingApp(input: {
   const lifecycle = createQueue(QUEUE_NAMES.postLifecycle, redis);
   const media = createQueue(QUEUE_NAMES.media, redis);
   const integrations = createQueue(QUEUE_NAMES.integrations, redis);
+  const notifications = createQueue(QUEUE_NAMES.notifications, redis);
   // Jobs left by earlier test files point at dropped databases.
   await publish.obliterate({ force: true });
   await lifecycle.obliterate({ force: true });
   await media.obliterate({ force: true });
   await integrations.obliterate({ force: true });
+  await notifications.obliterate({ force: true });
 
   const options: StartOptions = {
     exit: () => {},
@@ -161,6 +163,7 @@ export async function startPostingApp(input: {
       await lifecycle.close();
       await media.close();
       await integrations.close();
+      await notifications.close();
       await closeRedis(redis);
     },
   };

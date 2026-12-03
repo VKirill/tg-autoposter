@@ -7,6 +7,7 @@ import {
   type SchedulerRegistration,
 } from "../../../infrastructure/queue/index.js";
 import {
+  BotUnavailableError,
   describeTelegramError,
   isTokenRejected,
   type BotRegistry,
@@ -151,8 +152,13 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
   async function checkBot(botId: string): Promise<Outcome> {
     const bot = await bots.getBotSystem(botId);
     if (!bot || (bot.status !== "active" && bot.status !== "error")) return "ok";
-    const api = await registry.getApi(botId);
-    if (!api) return "ok";
+    let api: Api;
+    try {
+      api = (await registry.require(botId)).api;
+    } catch (error) {
+      if (error instanceof BotUnavailableError) return "ok";
+      throw error;
+    }
     try {
       if (updates.mode === "polling") {
         await api.getMe();

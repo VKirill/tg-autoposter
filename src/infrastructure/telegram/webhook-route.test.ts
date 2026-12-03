@@ -46,6 +46,10 @@ function setup(
 
   const registry: BotRegistry = {
     get: async (botId) => (botId === BOT_ID ? bot : null),
+    require: async (botId) => {
+      if (botId !== BOT_ID) throw new Error("bot unavailable");
+      return bot;
+    },
     getApi: async () => null,
     invalidate: () => undefined,
     setInstaller: () => undefined,

@@ -73,6 +73,19 @@ describe("createBotRegistry", () => {
     expect(load).toHaveBeenCalledTimes(5);
   });
 
+  it("require reloads credentials instead of using a stale cached bot", async () => {
+    const missing = new Set<string>();
+    const { registry, load } = setup({ missing });
+    const cached = await registry.get("a");
+    expect(cached).not.toBeNull();
+    missing.add("a");
+    await expect(registry.require("a")).rejects.toMatchObject({ botId: "a" });
+    missing.delete("a");
+    const fresh = await registry.require("a");
+    expect(fresh).not.toBe(cached);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
   it("calls the installer once per build with the record", async () => {
     const { registry } = setup();
     const installer = vi.fn();

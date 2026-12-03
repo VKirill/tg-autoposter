@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { and, count, eq, gte, lt, min } from "drizzle-orm";
 import type { Queue } from "bullmq";
 import type { Composer } from "grammy";
 import type { Redis } from "ioredis";
@@ -43,7 +44,7 @@ import { createRepeatStore } from "./repositories/repeat-store.js";
 import { noteRepository } from "./repositories/note-repository.js";
 import { postEventRepository } from "./repositories/post-event-repository.js";
 import { postRepository } from "./repositories/post-repository.js";
-import type { PostRow } from "./schema.js";
+import { posts as postsTable, type PostRow } from "./schema.js";
 import { createBatchService } from "./services/batch-service.js";
 import {
   createRepeatService,
@@ -223,8 +224,16 @@ export interface PostsModuleDeps {
   readonly clock?: Clock;
 }
 
+export interface PostsInstanceQueries {
+  countScheduled(): Promise<number>;
+  countPublishedBetween(from: Date, to: Date): Promise<number>;
+  findOverdueScheduled(cutoff: Date): Promise<{ count: number; oldestPublishAt: Date | null }>;
+}
+
 export interface PostsModule {
   readonly api: PostsApi;
+  /** Instance-wide reads for the admin module. */
+  readonly instanceQueries: PostsInstanceQueries;
   /** The templates module renders posts through these hooks (Task 31). */
   registerRenderHooks(hooks: PostRenderHooks): void;
   registerPublishGate(gate: PublishGate): void;
@@ -545,7 +554,38 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
 
   const visible = (ctx: BotContext) => ctx.tenant !== undefined;
   logger.debug("posts module ready");
+  const instanceQueries: PostsInstanceQueries = {
+    async countScheduled() {
+      const [row] = await deps.db
+        .select({ count: count() })
+        .from(postsTable)
+        .where(eq(postsTable.status, "scheduled"));
+      return row?.count ?? 0;
+    },
+    async countPublishedBetween(from, to) {
+      const [row] = await deps.db
+        .select({ count: count() })
+        .from(postsTable)
+        .where(
+          and(
+            eq(postsTable.status, "published"),
+            gte(postsTable.publishedAt, from),
+            lt(postsTable.publishedAt, to),
+          ),
+        );
+      return row?.count ?? 0;
+    },
+    async findOverdueScheduled(cutoff) {
+      const [row] = await deps.db
+        .select({ count: count(), oldestPublishAt: min(postsTable.publishAt) })
+        .from(postsTable)
+        .where(and(eq(postsTable.status, "scheduled"), lt(postsTable.publishAt, cutoff)));
+      return { count: row?.count ?? 0, oldestPublishAt: row?.oldestPublishAt ?? null };
+    },
+  };
+
   return {
+    instanceQueries,
     api: {
       createDraft: drafts.createDraft,
       createImportedNotes: drafts.createImportedNotes,

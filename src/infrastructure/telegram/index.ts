@@ -8,6 +8,7 @@ export {
   type BotInstaller,
   type BotRegistry,
   type BotRegistryOptions,
+  type BotRuntimeControl,
   type WebhookSecretVerifier,
 } from "./bot-registry.js";
 export {
@@ -32,6 +33,7 @@ export {
   isTokenRejected,
   type TelegramErrorSummary,
 } from "./telegram-errors.js";
+export { BotUnavailableError } from "./errors.js";
 export { createUpdateDedupe, type UpdateDedupe } from "./update-dedupe.js";
 export {
   fetchTelegramFile,

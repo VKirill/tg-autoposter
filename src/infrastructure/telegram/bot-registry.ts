@@ -4,6 +4,7 @@ import type { BotFullInfo } from "grammy/types";
 import { childLogger, type Logger } from "../logger/index.js";
 import type { ApiFactory } from "./api-factory.js";
 import type { BotContext, BotRecordView } from "./context.js";
+import { BotUnavailableError } from "./errors.js";
 
 /** What the registry needs to build a bot; implemented by the tenants module. */
 export interface BotCredentials {
@@ -17,6 +18,12 @@ export interface BotCredentialsProvider {
   load(botId: string): Promise<BotCredentials | null>;
 }
 
+/** Starts or stops every delivery path of one bot after an admin action. */
+export interface BotRuntimeControl {
+  detach(botId: string): Promise<void>;
+  attach(botId: string): Promise<void>;
+}
+
 export interface WebhookSecretVerifier {
   verify(botId: string, secret: string): Promise<boolean>;
 }
@@ -26,6 +33,8 @@ export type BotInstaller = (bot: Bot<BotContext>, record: BotRecordView) => void
 
 export interface BotRegistry {
   get(botId: string): Promise<Bot<BotContext> | null>;
+  /** Freshly loads for jobs and throws `BotUnavailableError` when the bot must not run. */
+  require(botId: string): Promise<Bot<BotContext>>;
   getApi(botId: string): Promise<Api | null>;
   invalidate(botId: string): void;
   setInstaller(installer: BotInstaller): void;
@@ -53,7 +62,7 @@ export function createBotRegistry(options: BotRegistryOptions): BotRegistry {
   let installer: BotInstaller | undefined;
   let loadedAny = false;
 
-  async function load(botId: string): Promise<Bot<BotContext> | null> {
+  async function build(botId: string): Promise<Bot<BotContext> | null> {
     const credentials = await options.provider.load(botId);
     if (!credentials) {
       logger.debug({ botId }, "bot credentials unavailable");
@@ -70,7 +79,13 @@ export function createBotRegistry(options: BotRegistryOptions): BotRegistry {
       childLogger(options.logger, { botId, tenantId: record.tenantId }),
     );
     installer?.(bot, record);
+    logger.debug({ botId, kind: record.kind }, "bot loaded");
+    return bot;
+  }
 
+  async function load(botId: string): Promise<Bot<BotContext> | null> {
+    const bot = await build(botId);
+    if (!bot) return null;
     cache.set(botId, bot);
     if (cache.size > maxSize) {
       const oldest = cache.keys().next().value;
@@ -79,7 +94,6 @@ export function createBotRegistry(options: BotRegistryOptions): BotRegistry {
         logger.debug({ botId: oldest }, "bot evicted");
       }
     }
-    logger.debug({ botId, kind: record.kind }, "bot loaded");
     return bot;
   }
 
@@ -100,6 +114,13 @@ export function createBotRegistry(options: BotRegistryOptions): BotRegistry {
 
   return {
     get,
+    async require(botId) {
+      // Workers must re-check the stored status on every job: an admin action in
+      // the webhook process cannot invalidate this process's cache.
+      const bot = await build(botId);
+      if (!bot) throw new BotUnavailableError(botId);
+      return bot;
+    },
     async getApi(botId) {
       return (await get(botId))?.api ?? null;
     },

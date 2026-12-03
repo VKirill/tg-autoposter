@@ -80,11 +80,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate Compose files
+        env:
+          INIT_BOT_TOKEN: "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefgh"
+          INIT_DOMAIN: example.com
         run: |
           cp .env.example .env
           docker compose -f docker/compose.yml --env-file .env config --quiet
           docker compose -f docker/compose.yml --env-file .env --profile local-bot-api config --quiet
           docker compose -f docker/compose.dev.yml config --quiet
+          mkdir -p /tmp/selfhost
+          bash scripts/init-env.sh --non-interactive --output /tmp/selfhost/.env
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml config --quiet
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml --profile https config --quiet
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml --profile local-bot-api config --quiet
       - uses: docker/setup-buildx-action@v4
       - name: Build image
         run: docker build -f docker/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t tg-autoposter-app:ci .

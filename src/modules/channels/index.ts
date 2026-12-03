@@ -1,3 +1,4 @@
+import { count, eq } from "drizzle-orm";
 import type { Composer } from "grammy";
 import type { Redis } from "ioredis";
 
@@ -21,6 +22,7 @@ import type { BotApiProvider, TenantDirectory } from "./types.js";
 
 import { createChannelCardSections, type ChannelCardSection } from "./handlers/card-sections.js";
 import { channelRepository } from "./repositories/channel-repository.js";
+import { channels } from "./schema.js";
 export {
   CHANNEL_KINDS,
   DEACTIVATION_REASONS,
@@ -96,8 +98,14 @@ export interface ChannelsModuleDeps {
   readonly clock?: Clock;
 }
 
+export interface ChannelsInstanceQueries {
+  countActiveChannels(): Promise<number>;
+}
+
 export interface ChannelsModule {
   readonly api: ChannelsApi;
+  /** Instance-wide reads for the admin module. */
+  readonly instanceQueries: ChannelsInstanceQueries;
   /** Adds a button to the channel card (templates, audience, integrations). */
   registerChannelCardSection(section: ChannelCardSection): void;
   readonly composer: Composer<BotContext>;
@@ -206,6 +214,15 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
       removeTopic: topics.removeTopic,
       getChannelSettings: settings.getChannelSettings,
       updateChannelSettings: settings.updateChannelSettings,
+    },
+    instanceQueries: {
+      async countActiveChannels() {
+        const [row] = await deps.db
+          .select({ count: count() })
+          .from(channels)
+          .where(eq(channels.isActive, true));
+        return row?.count ?? 0;
+      },
     },
     registerChannelCardSection: (section) => cardSections.register(section),
     composer,

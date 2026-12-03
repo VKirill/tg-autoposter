@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { QueueEvents, type Job, type Queue } from "bullmq";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { Message, MessageEntity, Update, User } from "grammy/types";
 import type { Redis } from "ioredis";
 
@@ -41,6 +41,7 @@ import type {
   WatermarkValue,
 } from "../../src/modules/templates/models/template-values.js";
 import { createInteractionStore } from "../../src/modules/templates/repositories/interaction-store.js";
+import { channelTemplates } from "../../src/modules/templates/schema.js";
 import { createTemplateStore } from "../../src/modules/templates/repositories/template-store.js";
 import { createInteractionService } from "../../src/modules/templates/services/interaction-service.js";
 import { createTemplateService } from "../../src/modules/templates/services/template-service.js";
@@ -324,6 +325,7 @@ export interface TemplateFixturePatch {
   readonly buttons?: readonly TemplateButtonRow[];
   readonly reactions?: readonly string[];
   readonly commentsButton?: boolean;
+  readonly trackClicks?: boolean;
   readonly defaults?: Partial<PostDefaultsValue> & { readonly templateEnabled?: boolean };
   readonly watermark?: WatermarkValue | null;
 }
@@ -492,6 +494,14 @@ export async function createPostingFixture(options: {
         if (current.commentsButton !== patch.commentsButton) {
           writeResult(await templateService.toggleComments(tenant, channelId, profile));
         }
+      }
+      if (patch.trackClicks !== undefined) {
+        await db()
+          .update(channelTemplates)
+          .set({ trackClicks: patch.trackClicks })
+          .where(
+            and(eq(channelTemplates.channelId, channelId), eq(channelTemplates.profile, profile)),
+          );
       }
       if (patch.defaults !== undefined) {
         writeResult(await templateService.setDefaults(tenant, channelId, profile, patch.defaults));

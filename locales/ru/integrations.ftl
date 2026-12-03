@@ -19,26 +19,33 @@ integrations-ai-error-timeout = ИИ не ответил за 30 секунд.
 integrations-ai-error-failed = ИИ вернул пустой ответ. Попробуйте ещё раз.
 integrations-ai-too-long = ИИ не уложился в { $limit } знаков.
 integrations-ai-post-not-editable = Этот пост уже опубликован, ИИ-правка недоступна.
-integrations-ics-card-button = 📅 Календарь для клиента
-integrations-ics-disabled = Календарь недоступен: на сервере не задан публичный адрес (PUBLIC_BASE_URL).
-integrations-ics-status = Ссылка активна с { $date }. Детализация: { $detail }.
-integrations-ics-none = Ссылки пока нет.
-integrations-ics-create = 🔗 Создать ссылку
-integrations-ics-regenerate = 🔁 Новая ссылка
-integrations-ics-created = Ссылка на календарь (сохраните её — повторно показать её нельзя):
-  { $url }
-integrations-ics-detail-busy = Занято
-integrations-ics-detail-type = Тип поста
-integrations-ics-detail-title = Заголовки
-integrations-ics-help = Google Календарь: «Другие календари» → «+» → «Добавить по URL» → вставьте ссылку.
-  iPhone: Настройки → Календарь → Учётные записи → Новая → Другое → «Подписной календарь» → вставьте ссылку.
-  Календари обновляются раз в несколько часов.
-integrations-ics-revoke = 🚫 Отозвать
-integrations-ics-revoke-confirm = Отозвать ссылку? Клиент перестанет видеть календарь.
-integrations-ics-revoked = Ссылка отозвана.
-integrations-ics-event-busy = Публикация
-integrations-ics-event-regular = Пост
-integrations-ics-event-ad = Реклама
+integrations-gcal-card-button = 📅 Google Календарь
+integrations-gcal-event-title = ПОСТ
+integrations-gcal-instructions = Бот будет ставить в ваш Google Календарь событие «ПОСТ» на время каждой публикации канала. Ни текст поста, ни заказчик в календарь не попадают.
+
+  1. Создайте календарь в Google Календаре.
+  2. «Настройки и общий доступ» → «Доступ для отдельных пользователей» → добавьте { $email } с правом «Внесение изменений в мероприятия».
+  3. Чтобы заказчики видели календарь, включите там же «Сделать общедоступным».
+  4. Пришлите сюда идентификатор календаря («Интеграция календаря» → «Идентификатор календаря») или ссылку на него.
+integrations-gcal-connect = 🔗 Подключить
+integrations-gcal-other = 🔁 Другой календарь
+integrations-gcal-sync-now = 🔄 Обновить
+integrations-gcal-disconnect = 🚫 Отключить
+integrations-gcal-disconnect-confirm = Отключить календарь «{ $title }»? Уже созданные события останутся в нём.
+integrations-gcal-connected = ✅ Календарь «{ $title }» подключён. События появятся в течение минуты.
+integrations-gcal-status = Календарь: «{ $title }». Обновлён: { $time }.
+integrations-gcal-status-error = ⚠️ Нет доступа к календарю «{ $title }». Проверьте, что { $email } может вносить изменения в мероприятия.
+integrations-gcal-disabled = Синхронизация с Google Календарём не настроена на этом сервере.
+integrations-gcal-bad-id = Не похоже на идентификатор или ссылку Google Календаря.
+integrations-gcal-no-access = Нет доступа к календарю. Добавьте { $email } с правом «Внесение изменений в мероприятия».
+integrations-gcal-sync-failed = ⚠️ Не удалось обновить Google Календарь «{ $title }»: нет доступа.
+
+integrations-sheets-detail-busy = Занято
+integrations-sheets-detail-type = Тип поста
+integrations-sheets-detail-title = Заголовки
+integrations-sheets-type-busy = Публикация
+integrations-sheets-type-regular = Пост
+integrations-sheets-type-ad = Реклама
 
 # Google Sheets content plan
 integrations-menu-sheets = 📊 Google Таблицы

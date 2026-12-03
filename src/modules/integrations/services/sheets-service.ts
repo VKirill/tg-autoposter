@@ -19,7 +19,7 @@ import {
 } from "../../../shared/index.js";
 import type { ChannelsApi, TenantDirectory } from "../../channels/index.js";
 import type { ScheduleChangedEvent } from "../../posts/index.js";
-import type { FeedDetail } from "../models/calendar-feed.js";
+import type { FeedDetail } from "../models/schedule-window.js";
 import { sheetLinkRepository } from "../repositories/sheet-link-repository.js";
 import type { SheetLinkRow } from "../schema.js";
 

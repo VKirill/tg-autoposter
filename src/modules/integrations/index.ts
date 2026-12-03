@@ -1,12 +1,11 @@
 import { createConversation } from "@grammyjs/conversations";
 import type { Queue } from "bullmq";
-import type { FastifyInstance } from "fastify";
 import { Composer } from "grammy";
 import type { Redis } from "ioredis";
 
 import type { Database } from "../../infrastructure/db/index.js";
+import type { CalendarClient, SheetsClient } from "../../infrastructure/google/index.js";
 import type { I18n } from "../../infrastructure/i18n/index.js";
-import type { SheetsClient } from "../../infrastructure/google/index.js";
 import type { LlmClient } from "../../infrastructure/llm/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
 import type { JobRegistration, SchedulerRegistration } from "../../infrastructure/queue/index.js";
@@ -14,6 +13,7 @@ import type {
   BotContext,
   BotConversationContext,
   MenuSection,
+  PendingInputStore,
 } from "../../infrastructure/telegram/index.js";
 import type { Clock } from "../../shared/index.js";
 import type {
@@ -36,15 +36,16 @@ import {
   sheetsMenuSection,
 } from "./handlers/sheets-menu.js";
 import { integrationsJobs } from "./jobs/index.js";
-import { registerIcsRoute } from "./routes/ics-route.js";
 import {
   createAiAssistantService,
   type AiAssistantService,
 } from "./services/ai-assistant-service.js";
 import {
-  createCalendarFeedService,
-  type CalendarFeedService,
-} from "./services/calendar-feed-service.js";
+  CALENDAR_NIGHTLY_JOB,
+  CALENDAR_NIGHTLY_SCHEDULER_ID,
+  createCalendarSyncService,
+  type CalendarSyncService,
+} from "./services/calendar-sync-service.js";
 import { createLlmQuota } from "./services/llm-quota.js";
 import {
   createSheetsService,
@@ -55,6 +56,12 @@ import {
 
 export type { AiJobData, AiAssistantService } from "./services/ai-assistant-service.js";
 export type { SheetsService } from "./services/sheets-service.js";
+export type { CalendarSyncService } from "./services/calendar-sync-service.js";
+export {
+  CALENDAR_NIGHTLY_JOB,
+  CALENDAR_NIGHTLY_SCHEDULER_ID,
+} from "./services/calendar-sync-service.js";
+export { SHEETS_NIGHTLY_JOB, SHEETS_NIGHTLY_SCHEDULER_ID } from "./services/sheets-service.js";
 export { AI_JOB } from "./services/ai-assistant-service.js";
 
 export interface IntegrationsModuleDeps {
@@ -64,6 +71,7 @@ export interface IntegrationsModuleDeps {
   readonly i18n: I18n;
   readonly llmClient: LlmClient | undefined;
   readonly sheetsClient: SheetsClient | undefined;
+  readonly calendarClient: CalendarClient | undefined;
   readonly sheetsServiceAccountEmail: string | undefined;
   readonly integrationsQueue: Queue;
   readonly posts: PostsApi;
@@ -72,25 +80,24 @@ export interface IntegrationsModuleDeps {
   readonly channels: ChannelsApi;
   readonly tenantDirectory: TenantDirectory;
   readonly getBotApi: BotApiProvider;
+  readonly pendingInput: PendingInputStore;
   readonly llmDailyLimit: number;
   readonly defaultTimezone: string;
-  readonly publicBaseUrl: string | undefined;
   readonly clock?: Clock;
 }
 
 export interface IntegrationsModule {
   readonly aiAssistant: AiAssistantService;
-  readonly calendarFeeds: CalendarFeedService;
+  readonly calendar: CalendarSyncService;
   readonly sheets: SheetsService;
   readonly composer: Composer<BotContext>;
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
   readonly menuSections: readonly MenuSection[];
   readonly cardSections: readonly ChannelCardSection[];
-  registerRoutes(server: FastifyInstance): void;
 }
 
-/** External integrations; Task 48 starts it with the DeepSeek text assistant. */
+/** External integrations: AI assistant, Google Sheets and Google Calendar sync. */
 export function createIntegrationsModule(deps: IntegrationsModuleDeps): IntegrationsModule {
   const logger = deps.logger.child({ module: "integrations" });
   const quota = createLlmQuota({ redis: deps.redis, limit: deps.llmDailyLimit });
@@ -107,17 +114,21 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
-  const calendarFeeds = createCalendarFeedService({
+  const calendar = createCalendarSyncService({
     db: deps.db,
-    posts: deps.posts,
+    integrationsQueue: deps.integrationsQueue,
+    calendarClient: deps.calendarClient,
+    serviceAccountEmail: deps.sheetsServiceAccountEmail,
     channels: deps.channels,
     directory: deps.tenantDirectory,
     i18n: deps.i18n,
-    publicBaseUrl: deps.publicBaseUrl,
     logger,
-    ...(deps.clock ? { clock: deps.clock } : {}),
   });
-  const calendarMenuDeps = { calendarFeeds, channels: deps.channels };
+  const calendarMenuDeps = {
+    calendar,
+    channels: deps.channels,
+    pendingInput: deps.pendingInput,
+  };
   const sheets = createSheetsService({
     db: deps.db,
     redis: deps.redis,
@@ -131,6 +142,7 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
   deps.onScheduleChanged((event) => sheets.markDirty(event));
+  deps.onScheduleChanged((event) => calendar.onScheduleChanged(event));
 
   deps.registerPostMenuContribution(createAiPostMenuContribution(aiAssistant));
 
@@ -170,10 +182,28 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     sheetsMenuSection(sheetsMenuDeps),
   ];
 
+  const schedulers: SchedulerRegistration[] = [];
+  if (sheets.isEnabled()) {
+    schedulers.push({
+      queue: "integrations" as const,
+      schedulerId: SHEETS_NIGHTLY_SCHEDULER_ID,
+      repeat: { pattern: "30 3 * * *", tz: deps.defaultTimezone },
+      jobName: SHEETS_NIGHTLY_JOB,
+    });
+  }
+  if (calendar.isEnabled()) {
+    schedulers.push({
+      queue: "integrations" as const,
+      schedulerId: CALENDAR_NIGHTLY_SCHEDULER_ID,
+      repeat: { pattern: "40 3 * * *", tz: deps.defaultTimezone },
+      jobName: CALENDAR_NIGHTLY_JOB,
+    });
+  }
+
   logger.debug({ enabled: aiAssistant.isEnabled() }, "integrations module ready");
   return {
     aiAssistant,
-    calendarFeeds,
+    calendar,
     sheets,
     composer,
     jobs: integrationsJobs({
@@ -189,22 +219,11 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
       db: deps.db,
       integrationsQueue: deps.integrationsQueue,
       sheetsClient: deps.sheetsClient,
+      calendarClient: deps.calendarClient,
       channels: deps.channels,
     }),
-    schedulers: sheets.isEnabled()
-      ? [
-          {
-            queue: "integrations" as const,
-            schedulerId: SHEETS_NIGHTLY_SCHEDULER_ID,
-            repeat: { pattern: "0 4 * * *", tz: deps.defaultTimezone },
-            jobName: SHEETS_NIGHTLY_JOB,
-          },
-        ]
-      : [],
+    schedulers,
     menuSections,
     cardSections: [createCalendarCardSection(calendarMenuDeps)],
-    registerRoutes(server) {
-      if (calendarFeeds.isEnabled()) registerIcsRoute(server, { service: calendarFeeds, logger });
-    },
   };
 }

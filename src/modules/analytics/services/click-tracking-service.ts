@@ -64,7 +64,7 @@ export function createClickTrackingService(deps: ClickTrackingDeps): ClickTracki
           log.debug({ postId: post.id }, "click tracking off: no PUBLIC_BASE_URL");
           return content;
         }
-        if (content.buttons.length === 0 || !post.channelId) return content;
+        if (!post.channelId) return content;
         const template = await deps.templates.getTemplate(
           { tenantId: post.tenantId },
           post.channelId,
@@ -72,11 +72,20 @@ export function createClickTrackingService(deps: ClickTrackingDeps): ClickTracki
         );
         if (template.trackClicks === false) return content;
 
+        // Template buttons are appended by the render hook rather than stored in
+        // the note, but they are part of the keyboard being published. Expose the
+        // same row-major URL sequence to the publish job so replacements line up.
+        const buttons = [
+          ...content.buttons.map((row) => row.map((button) => ({ ...button }))),
+          ...template.buttons.map((row) => row.map((button) => ({ ...button }))),
+        ];
+        if (buttons.length === 0) return content;
+
         const baseHost = new URL(deps.publicBaseUrl).host;
         // Row-major scan mirroring rewriteUrlButtons; every button consumes an index.
         const eligible: { index: number; url: string }[] = [];
         let index = 0;
-        for (const row of content.buttons) {
+        for (const row of buttons) {
           for (const button of row) {
             const current = index;
             index += 1;
@@ -122,7 +131,7 @@ export function createClickTrackingService(deps: ClickTrackingDeps): ClickTracki
 
         const base = deps.publicBaseUrl.replace(/\/+$/, "");
         const rewritten = rewriteUrlButtons(
-          content.buttons,
+          buttons,
           (buttonIndex) => `${base}/r/${codes.get(buttonIndex) ?? ""}`,
           deps.publicBaseUrl,
         );

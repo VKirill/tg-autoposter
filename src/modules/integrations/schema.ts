@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import {
   bigint,
   index,
@@ -15,30 +14,31 @@ export const integrationDetail = pgEnum("integration_detail", ["busy", "type", "
 
 const createdAt = () => timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow();
 
-/** Secret client-calendar links of one channel. Only the token hash is stored. */
-export const calendarFeeds = pgTable(
-  "calendar_feeds",
+/** A public Google Calendar shared with the instance service account for one channel. */
+export const calendarLinks = pgTable(
+  "calendar_links",
   {
     id: uuid().primaryKey().defaultRandom(),
     tenantId: uuid().notNull(),
     channelId: uuid().notNull(),
-    tokenHash: text().notNull(),
-    detail: integrationDetail().notNull().default("busy"),
+    botId: uuid().notNull(),
+    calendarId: text().notNull(),
+    calendarSummary: text().notNull(),
     locale: text().notNull(),
     createdBy: bigint({ mode: "number" }).notNull(),
     createdAt: createdAt(),
-    revokedAt: timestamp({ withTimezone: true, mode: "date" }),
+    lastSyncedAt: timestamp({ withTimezone: true, mode: "date" }),
+    /** One of the CalendarErrorCode values; null after a successful sync. */
+    lastError: text(),
+    lastErrorAt: timestamp({ withTimezone: true, mode: "date" }),
   },
   (table) => [
-    index("calendar_feeds_tenant_idx").on(table.tenantId),
-    uniqueIndex("calendar_feeds_token_hash_uq").on(table.tokenHash),
-    uniqueIndex("calendar_feeds_active_channel_uq")
-      .on(table.channelId)
-      .where(sql`${table.revokedAt} is null`),
+    index("calendar_links_tenant_idx").on(table.tenantId),
+    uniqueIndex("calendar_links_channel_uq").on(table.channelId),
   ],
 );
 
-export type CalendarFeedRow = typeof calendarFeeds.$inferSelect;
+export type CalendarLinkRow = typeof calendarLinks.$inferSelect;
 export type IntegrationDetail = (typeof integrationDetail.enumValues)[number];
 
 /** A spreadsheet shared with the instance service account and kept in sync. */

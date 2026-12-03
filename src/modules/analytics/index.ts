@@ -125,6 +125,7 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     posts: deps.posts,
     channels: deps.channels,
     logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const advertisers = createAdvertiserService({
     db: deps.db,

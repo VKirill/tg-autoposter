@@ -1,4 +1,12 @@
 export {
+  CalendarError,
+  createGoogleCalendarClient,
+  type CalendarClient,
+  type CalendarErrorCode,
+  type CalendarEventInput,
+  type CreateGoogleCalendarClientOptions,
+} from "./calendar-client.js";
+export {
   createGoogleSheetsClient,
   quoteSheetTitle,
   SheetsError,

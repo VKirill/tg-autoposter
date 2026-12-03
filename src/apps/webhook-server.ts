@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 
-import type { AppConfig } from "../infrastructure/config/index.js";
+import type { AppConfig, GoogleServiceAccount } from "../infrastructure/config/index.js";
 import {
   createSecretBox,
   createSignedTokenCodec,
@@ -13,9 +13,15 @@ import {
   startHttpServer,
 } from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
-import { createGoogleSheetsClient, type SheetsClient } from "../infrastructure/google/index.js";
+import {
+  createGoogleCalendarClient,
+  createGoogleSheetsClient,
+  type CalendarClient,
+  type SheetsClient,
+} from "../infrastructure/google/index.js";
 import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
+import type { MtprotoViews } from "../infrastructure/mtproto/index.js";
 import { mediaFileLimits, type MediaFileLimits } from "../infrastructure/media/index.js";
 import type { Clock } from "../shared/index.js";
 import {
@@ -83,6 +89,9 @@ export interface StartOptions {
     readonly aiShortener?: AiShortener;
     readonly mediaFileLimits?: MediaFileLimits;
     readonly sheetsClient?: SheetsClient;
+    readonly sheetsClientFactory?: (sa: GoogleServiceAccount) => SheetsClient;
+    readonly calendarClientFactory?: (sa: GoogleServiceAccount) => CalendarClient;
+    readonly views?: MtprotoViews | null;
   };
 }
 
@@ -275,7 +284,7 @@ export async function startWebhookServer(
       posts: posts.api,
       tenantDirectory,
       templates,
-      views: null,
+      views: options.overrides?.views ?? null,
       viewsEnabled: config.mtprotoEnabled,
       publicBaseUrl: config.publicBaseUrl,
       statsQueue,
@@ -352,14 +361,17 @@ export async function startWebhookServer(
           logger,
         })
       : undefined;
-    const sheetsClient =
-      options.overrides?.sheetsClient ??
-      (config.googleServiceAccount
-        ? createGoogleSheetsClient({ ...config.googleServiceAccount, logger })
-        : undefined);
-    const sheetsServiceAccountEmail =
-      config.googleServiceAccount?.clientEmail ??
-      (options.overrides?.sheetsClient ? "sheets@example.invalid" : undefined);
+    const serviceAccount = config.googleServiceAccount;
+    const sheetsClient = serviceAccount
+      ? (options.overrides?.sheetsClientFactory?.(serviceAccount) ??
+        options.overrides?.sheetsClient ??
+        createGoogleSheetsClient({ ...serviceAccount, logger }))
+      : undefined;
+    const calendarClient = serviceAccount
+      ? (options.overrides?.calendarClientFactory?.(serviceAccount) ??
+        createGoogleCalendarClient({ ...serviceAccount, logger }))
+      : undefined;
+    const sheetsServiceAccountEmail = serviceAccount?.clientEmail;
     const integrations = createIntegrationsModule({
       db: database.db,
       redis,
@@ -367,6 +379,7 @@ export async function startWebhookServer(
       i18n,
       llmClient,
       sheetsClient,
+      calendarClient,
       sheetsServiceAccountEmail,
       integrationsQueue,
       posts: posts.api,
@@ -377,7 +390,7 @@ export async function startWebhookServer(
       getBotApi,
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
-      publicBaseUrl: config.publicBaseUrl,
+      pendingInput,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();
@@ -419,7 +432,6 @@ export async function startWebhookServer(
     lifecycle.register("http", () => server.close());
     await registerRateLimit(server, { redis });
     templates.registerRoutes(server);
-    integrations.registerRoutes(server);
     analytics.registerRoutes(server);
     if (updates.mode === "webhook") {
       registerWebhookRoute(server, {

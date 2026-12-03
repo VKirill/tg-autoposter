@@ -1,4 +1,4 @@
-import type { FeedDetail } from "./calendar-feed.js";
+import type { FeedDetail } from "./schedule-window.js";
 
 export const SHEET_COLUMNS = 6;
 export const SHEET_MAX_DATA_ROWS = 5_000;

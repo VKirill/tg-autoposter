@@ -39,6 +39,8 @@ export interface AfterPublishInput {
   readonly kind: PostKind;
   readonly chatId: number;
   readonly messageIds: readonly number[];
+  /** Final URL rows after publish transformers (click tracking), in keyboard order. */
+  readonly urlButtons?: PostContentJson["buttons"];
 }
 
 export interface PostRenderHooks {

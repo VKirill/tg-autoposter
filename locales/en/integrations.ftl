@@ -19,26 +19,33 @@ integrations-ai-error-timeout = The AI did not answer within 30 seconds.
 integrations-ai-error-failed = The AI returned an empty answer. Try again.
 integrations-ai-too-long = The AI could not fit into { $limit } characters.
 integrations-ai-post-not-editable = This post is already published; AI editing is unavailable.
-integrations-ics-card-button = 📅 Client calendar
-integrations-ics-disabled = The calendar is unavailable: the server has no public address (PUBLIC_BASE_URL).
-integrations-ics-status = Link active since { $date }. Detail: { $detail }.
-integrations-ics-none = No link yet.
-integrations-ics-create = 🔗 Create link
-integrations-ics-regenerate = 🔁 New link
-integrations-ics-created = Calendar link (save it — it cannot be shown again):
-  { $url }
-integrations-ics-detail-busy = Busy only
-integrations-ics-detail-type = Post type
-integrations-ics-detail-title = Titles
-integrations-ics-help = Google Calendar: “Other calendars” → “+” → “From URL” → paste the link.
-  iPhone: Settings → Calendar → Accounts → Add Account → Other → “Add Subscribed Calendar” → paste the link.
-  Calendars refresh every few hours.
-integrations-ics-revoke = 🚫 Revoke
-integrations-ics-revoke-confirm = Revoke the link? The client will stop seeing the calendar.
-integrations-ics-revoked = Link revoked.
-integrations-ics-event-busy = Publication
-integrations-ics-event-regular = Post
-integrations-ics-event-ad = Advertising
+integrations-gcal-card-button = 📅 Google Calendar
+integrations-gcal-event-title = POST
+integrations-gcal-instructions = The bot will add a “POST” event to your Google Calendar at the time of every publication of this channel. Neither the post text nor the client gets into the calendar.
+
+  1. Create a calendar in Google Calendar.
+  2. “Settings and sharing” → “Share with specific people” → add { $email } with “Make changes to events”.
+  3. To let clients see it, turn on “Make available to public” there.
+  4. Send the calendar ID (“Integrate calendar” → “Calendar ID”) or its link here.
+integrations-gcal-connect = 🔗 Connect
+integrations-gcal-other = 🔁 Another calendar
+integrations-gcal-sync-now = 🔄 Sync now
+integrations-gcal-disconnect = 🚫 Disconnect
+integrations-gcal-disconnect-confirm = Disconnect “{ $title }”? Events already created stay there.
+integrations-gcal-connected = ✅ Calendar “{ $title }” connected. Events appear within a minute.
+integrations-gcal-status = Calendar: “{ $title }”. Updated: { $time }.
+integrations-gcal-status-error = ⚠️ No access to “{ $title }”. Check that { $email } can make changes to events.
+integrations-gcal-disabled = Google Calendar sync is not configured on this server.
+integrations-gcal-bad-id = That does not look like a Google Calendar ID or link.
+integrations-gcal-no-access = No access to the calendar. Add { $email } with “Make changes to events”.
+integrations-gcal-sync-failed = ⚠️ Could not update Google Calendar “{ $title }”: no access.
+
+integrations-sheets-detail-busy = Busy only
+integrations-sheets-detail-type = Post type
+integrations-sheets-detail-title = Titles
+integrations-sheets-type-busy = Publication
+integrations-sheets-type-regular = Post
+integrations-sheets-type-ad = Advertising
 
 # Google Sheets content plan
 integrations-menu-sheets = 📊 Google Sheets

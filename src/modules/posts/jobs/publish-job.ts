@@ -1,6 +1,6 @@
 import { DelayedError, type Job } from "bullmq";
 import { GrammyError, HttpError } from "grammy";
-import type { InlineKeyboardMarkup } from "grammy/types";
+import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
 import type { Database, Transaction } from "../../../infrastructure/db/index.js";
 import { childLogger, type Logger } from "../../../infrastructure/logger/index.js";
@@ -103,6 +103,27 @@ const unknownButtons =
       ],
     ],
   });
+
+/** Replaces URL buttons row-major, wherever callback rows sit between them. */
+function replaceKeyboardUrls(
+  keyboard: readonly (readonly InlineKeyboardButton[])[],
+  buttons: PostContentJson["buttons"],
+): InlineKeyboardButton[][] {
+  const replacements = buttons.flat();
+  const urlCount = keyboard
+    .flat()
+    .filter((button) => "url" in button && typeof button.url === "string").length;
+  if (urlCount !== replacements.length) return keyboard.map((row) => [...row]);
+  let next = 0;
+  return keyboard.map((row) =>
+    row.map((button) => {
+      if (!("url" in button) || typeof button.url !== "string") return { ...button };
+      const replacement = replacements[next];
+      next += 1;
+      return replacement ? { ...button, url: replacement.url } : { ...button };
+    }),
+  );
+}
 
 /**
  * `publish/publish`: sends a scheduled post exactly once. `message_ids` and
@@ -394,21 +415,11 @@ export function createPublishProcessor(deps: PublishJobDeps) {
             messageKey: "posts-publish-content-invalid",
           });
         }
-        // Content transformers may rewrite url buttons (click tracking). The first
-        // rows of the rendered keyboard mirror `content.buttons` row-major, so the
-        // transformed rows replace them while reaction and callback rows stay.
-        if (
-          contentToSend.buttons !== rendered.value.content.buttons &&
-          rendered.value.keyboard.length >= rendered.value.content.buttons.length &&
-          rendered.value.keyboard.length > 0
-        ) {
-          const head = contentToSend.buttons.map((row) =>
-            row.map((button) => ({ text: button.text, url: button.url })),
-          );
-          keyboardToSend = [
-            ...head,
-            ...rendered.value.keyboard.slice(rendered.value.content.buttons.length),
-          ];
+        // Content transformers may rewrite url buttons (click tracking). Callback
+        // rows can sit between url rows, so replace urls by their row-major position
+        // rather than assuming they form a prefix of the keyboard.
+        if (contentToSend.buttons !== rendered.value.content.buttons) {
+          keyboardToSend = replaceKeyboardUrls(keyboardToSend, contentToSend.buttons);
         }
       }
 
@@ -541,6 +552,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           kind: row.kind,
           chatId: channel.telegramChatId,
           messageIds,
+          urlButtons: contentToSend.buttons,
         });
       } catch (error) {
         // Comments button or reaction counters missing; the post itself is out.

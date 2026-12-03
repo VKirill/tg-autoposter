@@ -1,10 +1,23 @@
 import type { JobRegistration } from "../../../infrastructure/queue/index.js";
 import { aiJob, type AiJobDeps } from "./ai-job.js";
+import {
+  calendarNightlyJob,
+  calendarSyncLinkJob,
+  calendarSyncPostJob,
+  type CalendarSyncJobDeps,
+} from "./calendar-sync-job.js";
 import { sheetsNightlyJob, sheetsSyncJob, type SheetsSyncJobDeps } from "./sheets-sync-job.js";
 
-export type IntegrationsJobsDeps = AiJobDeps & SheetsSyncJobDeps;
+export type IntegrationsJobsDeps = AiJobDeps & SheetsSyncJobDeps & CalendarSyncJobDeps;
 
 /** Integrations jobs; every feature shares the `integrations` queue and dispatches by name. */
 export function integrationsJobs(deps: IntegrationsJobsDeps): JobRegistration[] {
-  return [aiJob(deps), sheetsSyncJob(deps), sheetsNightlyJob(deps)];
+  return [
+    aiJob(deps),
+    sheetsSyncJob(deps),
+    sheetsNightlyJob(deps),
+    calendarSyncPostJob(deps),
+    calendarSyncLinkJob(deps),
+    calendarNightlyJob(deps),
+  ];
 }

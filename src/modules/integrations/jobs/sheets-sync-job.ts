@@ -18,7 +18,7 @@ import {
 import { systemClock, type Clock, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView, TenantDirectory } from "../../channels/index.js";
 import type { PostsApi } from "../../posts/index.js";
-import { feedWindow } from "../models/calendar-feed.js";
+import { feedWindow } from "../models/schedule-window.js";
 import {
   buildSheetRows,
   type FeedPostWithChannel,
@@ -58,9 +58,9 @@ function labelsOf(i18n: I18n, locale: string): SheetRowLabels {
   const resolved = isLocale(locale) ? locale : i18n.defaultLocale;
   return {
     header: i18n.t(resolved, "integrations-sheets-header").split("|"),
-    busy: i18n.t(resolved, "integrations-ics-event-busy"),
-    regular: i18n.t(resolved, "integrations-ics-event-regular"),
-    ad: i18n.t(resolved, "integrations-ics-event-ad"),
+    busy: i18n.t(resolved, "integrations-sheets-type-busy"),
+    regular: i18n.t(resolved, "integrations-sheets-type-regular"),
+    ad: i18n.t(resolved, "integrations-sheets-type-ad"),
     statuses: {
       scheduled: i18n.t(resolved, "integrations-sheets-status-scheduled"),
       publishing: i18n.t(resolved, "integrations-sheets-status-publishing"),

@@ -2,17 +2,22 @@ import { mkdir } from "node:fs/promises";
 
 import type { Queue } from "bullmq";
 
-import type { AppConfig } from "../infrastructure/config/index.js";
+import type { AppConfig, GoogleServiceAccount } from "../infrastructure/config/index.js";
 import {
   createSecretBox,
   createSignedTokenCodec,
   parseEncryptionKey,
 } from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
-import { createGoogleSheetsClient, type SheetsClient } from "../infrastructure/google/index.js";
+import {
+  createGoogleCalendarClient,
+  createGoogleSheetsClient,
+  type CalendarClient,
+  type SheetsClient,
+} from "../infrastructure/google/index.js";
 import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
-import { createMtprotoViews } from "../infrastructure/mtproto/index.js";
+import { createMtprotoViews, type MtprotoViews } from "../infrastructure/mtproto/index.js";
 import {
   checkMediaTools,
   MediaError,
@@ -30,6 +35,7 @@ import {
   createRedisConnection,
   createSystemProcessor,
   createWorker,
+  removeScheduler,
   upsertScheduler,
   type JobRegistration,
   type QueueName,
@@ -45,7 +51,11 @@ import {
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
-import { createIntegrationsModule } from "../modules/integrations/index.js";
+import {
+  CALENDAR_NIGHTLY_SCHEDULER_ID,
+  SHEETS_NIGHTLY_SCHEDULER_ID,
+  createIntegrationsModule,
+} from "../modules/integrations/index.js";
 import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
@@ -74,6 +84,9 @@ export interface StartOptions {
     readonly aiShortener?: AiShortener;
     readonly mediaFileLimits?: MediaFileLimits;
     readonly sheetsClient?: SheetsClient;
+    readonly sheetsClientFactory?: (sa: GoogleServiceAccount) => SheetsClient;
+    readonly calendarClientFactory?: (sa: GoogleServiceAccount) => CalendarClient;
+    readonly views?: MtprotoViews | null;
   };
 }
 
@@ -142,6 +155,7 @@ export async function startWorker(
       apiFactory,
       logger,
     });
+    const pendingInput = createPendingInputStore(queueRedis);
     const tenants = createTenantsModule({
       db: database.db,
       config: {
@@ -157,7 +171,7 @@ export async function startWorker(
       apiFactory,
       registry,
       i18n,
-      pendingInput: createPendingInputStore(queueRedis),
+      pendingInput,
       menuRegistry: createMenuRegistry(),
       logger,
       ...(options.clock ? { clock: options.clock } : {}),
@@ -238,16 +252,19 @@ export async function startWorker(
     });
     posts.registerRenderHooks(templates.renderHooks);
 
-    const views = createMtprotoViews(
-      config.mtprotoEnabled
-        ? {
-            apiId: config.telegramApiId as number,
-            apiHash: config.telegramApiHash as string,
-            session: config.mtprotoSession as string,
-          }
-        : undefined,
-      logger,
-    );
+    const views =
+      options.overrides?.views !== undefined
+        ? options.overrides.views
+        : createMtprotoViews(
+            config.mtprotoEnabled
+              ? {
+                  apiId: config.telegramApiId as number,
+                  apiHash: config.telegramApiHash as string,
+                  session: config.mtprotoSession as string,
+                }
+              : undefined,
+            logger,
+          );
     if (views) lifecycle.register("mtproto", () => views.close());
     const analytics = createAnalyticsModule({
       db: database.db,
@@ -333,14 +350,17 @@ export async function startWorker(
           logger,
         })
       : undefined;
-    const sheetsClient =
-      options.overrides?.sheetsClient ??
-      (config.googleServiceAccount
-        ? createGoogleSheetsClient({ ...config.googleServiceAccount, logger })
-        : undefined);
-    const sheetsServiceAccountEmail =
-      config.googleServiceAccount?.clientEmail ??
-      (options.overrides?.sheetsClient ? "sheets@example.invalid" : undefined);
+    const serviceAccount = config.googleServiceAccount;
+    const sheetsClient = serviceAccount
+      ? (options.overrides?.sheetsClientFactory?.(serviceAccount) ??
+        options.overrides?.sheetsClient ??
+        createGoogleSheetsClient({ ...serviceAccount, logger }))
+      : undefined;
+    const calendarClient = serviceAccount
+      ? (options.overrides?.calendarClientFactory?.(serviceAccount) ??
+        createGoogleCalendarClient({ ...serviceAccount, logger }))
+      : undefined;
+    const sheetsServiceAccountEmail = serviceAccount?.clientEmail;
     const integrations = createIntegrationsModule({
       db: database.db,
       redis: queueRedis,
@@ -348,6 +368,7 @@ export async function startWorker(
       i18n,
       llmClient,
       sheetsClient,
+      calendarClient,
       sheetsServiceAccountEmail,
       integrationsQueue: producer(QUEUE_NAMES.integrations),
       posts: posts.api,
@@ -358,7 +379,7 @@ export async function startWorker(
       getBotApi,
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
-      publicBaseUrl: config.publicBaseUrl,
+      pendingInput,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();
@@ -378,6 +399,7 @@ export async function startWorker(
       ...channels.schedulers,
       ...templates.schedulers,
       ...analytics.schedulers,
+      ...integrations.schedulers,
       ...posts.schedulers,
     ];
     for (const name of new Set<QueueName>([
@@ -397,6 +419,18 @@ export async function startWorker(
         { queue: scheduler.queue, schedulerId: scheduler.schedulerId },
         "scheduler registered",
       );
+    }
+
+    for (const [enabled, schedulerId] of [
+      [integrations.sheets.isEnabled(), SHEETS_NIGHTLY_SCHEDULER_ID],
+      [integrations.calendar.isEnabled(), CALENDAR_NIGHTLY_SCHEDULER_ID],
+    ] as const) {
+      if (!enabled && (await removeScheduler(producer(QUEUE_NAMES.integrations), schedulerId))) {
+        logger.info(
+          { queue: QUEUE_NAMES.integrations, schedulerId },
+          "scheduler removed: integration disabled",
+        );
+      }
     }
 
     const workers: WorkerHandle[] = [];

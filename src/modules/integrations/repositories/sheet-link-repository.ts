@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, or } from "drizzle-orm";
 
 import type { DbOrTx } from "../../../infrastructure/db/index.js";
 import type { SheetsErrorCode } from "../../../infrastructure/google/index.js";
-import type { FeedDetail } from "../models/calendar-feed.js";
+import type { FeedDetail } from "../models/schedule-window.js";
 import { sheetLinks, type SheetLinkRow } from "../schema.js";
 
 export interface CreateSheetLinkInput {

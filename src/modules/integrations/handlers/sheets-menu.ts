@@ -12,7 +12,7 @@ import {
   type TenantRole,
 } from "../../../shared/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
-import type { FeedDetail } from "../models/calendar-feed.js";
+import type { FeedDetail } from "../models/schedule-window.js";
 import type { SheetLinkRow } from "../schema.js";
 import type { SheetsService } from "../services/sheets-service.js";
 
@@ -25,9 +25,9 @@ function cb(shortId: number, arg: string): string {
 }
 
 function detailKey(detail: FeedDetail): string {
-  if (detail === "type") return "integrations-ics-detail-type";
-  if (detail === "title") return "integrations-ics-detail-title";
-  return "integrations-ics-detail-busy";
+  if (detail === "type") return "integrations-sheets-detail-type";
+  if (detail === "title") return "integrations-sheets-detail-title";
+  return "integrations-sheets-detail-busy";
 }
 
 function detailOf(arg: string): FeedDetail | null {

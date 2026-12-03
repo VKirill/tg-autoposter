@@ -5,6 +5,7 @@ export {
   loadConfig,
   parseConfig,
   type AppConfig,
+  type GoogleServiceAccount,
   type ConfigIssue,
   type LogLevel,
   type NodeEnv,

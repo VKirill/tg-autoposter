@@ -229,6 +229,24 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
     }
   }
 
+  /** Carries publish-time URL rewrites into the stored keyboard without losing callback metadata. */
+  function withPublishedUrls(
+    keyboard: StoredKeyboard,
+    urlButtons: readonly (readonly { readonly text: string; readonly url: string }[])[] | undefined,
+  ): StoredKeyboard {
+    if (!urlButtons) return keyboard;
+    const replacements = urlButtons.flat();
+    let next = 0;
+    return keyboard.map((row) =>
+      row.map((button) => {
+        if (button.kind !== "url") return button;
+        const replacement = replacements[next];
+        next += 1;
+        return replacement ? { ...button, url: replacement.url } : button;
+      }),
+    );
+  }
+
   const renderHooks: PostRenderHooks = {
     async render(input) {
       const identity: RenderedPost = {
@@ -326,7 +344,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
       if (messageId === undefined || input.messageIds.length > 1) return;
       const tenant = { tenantId: input.tenantId };
       const template = await getTemplate(tenant, input.channelId, input.kind);
-      let keyboard = rendered.keyboard;
+      let keyboard = withPublishedUrls(rendered.keyboard, input.urlButtons);
 
       if (template.commentsButton) {
         const channel = await channels.getChannel(tenant, input.channelId);

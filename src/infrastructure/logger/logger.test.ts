@@ -88,6 +88,8 @@ describe("createLogger", () => {
       "apiKey",
       "notionToken",
       "privateKey",
+      "private_key",
+      "access_token",
       "session",
       "serviceAccount",
       "prompt",
@@ -168,8 +170,5 @@ describe("redactUrl", () => {
     expect(redactUrl(`/webhook/${uuid}/${SECRET}?x=1`)).toBe(`/webhook/${uuid}/${REDACTED}`);
     expect(redactUrl("/m/secret-token")).toBe(`/m/${REDACTED}`);
     expect(redactUrl("/m/secret-token?download=1")).toBe(`/m/${REDACTED}`);
-    const feedToken = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO";
-    expect(redactUrl(`/ics/${feedToken}.ics`)).toBe(`/ics/${REDACTED}`);
-    expect(redactUrl(`/ics/${feedToken}.ics?x=1`)).toBe(`/ics/${REDACTED}`);
   });
 });

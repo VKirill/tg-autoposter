@@ -187,8 +187,8 @@ export const postRepository = {
     const filters = [
       eq(posts.tenantId, tenantId),
       inArray(posts.status, [...query.statuses]),
-      sql`${at} >= ${query.from}`,
-      sql`${at} < ${query.to}`,
+      sql`${at} >= ${query.from.toISOString()}`,
+      sql`${at} < ${query.to.toISOString()}`,
     ];
     if (query.channelIds) {
       if (query.channelIds.length === 0) return [];

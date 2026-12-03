@@ -31,6 +31,7 @@ export {
 } from "./models/channel-kind.js";
 export {
   CHANNEL_ACTIONS,
+  missingActions,
   type BotRightsSnapshot,
   type ChannelAction,
 } from "./models/channel-rights.js";

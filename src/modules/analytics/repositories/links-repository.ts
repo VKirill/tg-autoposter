@@ -66,7 +66,7 @@ export const linksRepository = {
       .from(trackedLinks)
       .leftJoin(linkClicks, eq(linkClicks.code, trackedLinks.code))
       .where(and(eq(trackedLinks.tenantId, tenantId), eq(trackedLinks.postId, postId)))
-      .groupBy(trackedLinks.code)
+      .groupBy(trackedLinks.buttonIndex, trackedLinks.targetUrl, trackedLinks.code)
       .orderBy(asc(trackedLinks.buttonIndex));
     return rows;
   },

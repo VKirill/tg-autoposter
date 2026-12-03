@@ -22,6 +22,7 @@ import type {
 import type { LifecycleStore } from "../repositories/lifecycle-store.js";
 import type { PostRow } from "../schema.js";
 import { messageLink, type PostNotifier } from "../services/post-notifier.js";
+import type { ScheduleEvents } from "../services/schedule-events.js";
 
 export const LIFECYCLE_JOBS = ["pin", "unpin", "delete", "delete-reminder"] as const;
 export type LifecycleJobName = (typeof LIFECYCLE_JOBS)[number];
@@ -45,6 +46,8 @@ export interface LifecycleJobDeps {
   readonly notifier: PostNotifier;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Committed schedule changes; absent in isolated job unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 /** A delete job this late after publishing would hit Telegram's 48 h limit. */
@@ -87,6 +90,16 @@ export function createLifecycleJobHandlers(
   deps: LifecycleJobDeps,
 ): Record<LifecycleJobName, (job: Job, token?: string) => Promise<LifecycleJobResult>> {
   const { store, clock } = deps;
+
+  async function emitDeleted(row: PostRow): Promise<void> {
+    if (!row.channelId || !deps.scheduleEvents) return;
+    await deps.scheduleEvents.emit({
+      tenantId: row.tenantId,
+      channelId: row.channelId,
+      postId: row.id,
+      reason: "deleted",
+    });
+  }
 
   function handler(name: LifecycleJobName) {
     return async (job: Job, token?: string): Promise<LifecycleJobResult> => {
@@ -228,7 +241,12 @@ export function createLifecycleJobHandlers(
       }
     } catch (error) {
       if (isRejected(error, /message to delete not found/i)) {
-        await store.record(post, { kind: "deleted", source: "external" }, clock.now());
+        const deletedExternal = await store.record(
+          post,
+          { kind: "deleted", source: "external" },
+          clock.now(),
+        );
+        if (deletedExternal) await emitDeleted(deletedExternal);
         await removeJob(deps.queue, lifecycleJobId("unpin", post.id));
         log.info("post was already deleted in the channel");
         return { done: true } as const;
@@ -236,7 +254,8 @@ export function createLifecycleJobHandlers(
       if (isRejected(error, /message can't be deleted/i)) return convertToReminder(post, log);
       throw error;
     }
-    await store.record(post, { kind: "deleted", source: "job" }, clock.now());
+    const deleted = await store.record(post, { kind: "deleted", source: "job" }, clock.now());
+    if (deleted) await emitDeleted(deleted);
     await removeJob(deps.queue, lifecycleJobId("unpin", post.id));
     log.info({ messageCount: post.messageIds.length }, "post deleted");
     await deps.notifier.notifyEditor(post, channel, "posts-lifecycle-deleted", {

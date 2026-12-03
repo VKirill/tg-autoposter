@@ -47,6 +47,21 @@ import {
 import { createPostStatsJob } from "./jobs/post-stats-job.js";
 import { registerClickRedirectRoute } from "./routes/click-redirect.js";
 import { registerStatsMenu } from "./handlers/stats-menu.js";
+import {
+  createFinanceEntryConversation,
+  FINANCE_ENTRY_CONVERSATION,
+  registerFinanceCommands,
+} from "./handlers/finance-commands.js";
+import { registerStatisticMenu } from "./handlers/statistic-menu.js";
+import {
+  createDailySummaryFanout,
+  createDailySummaryUserJob,
+  dailySummaryScheduler,
+} from "./jobs/daily-summary-job.js";
+import { createAdvertiserReportService } from "./services/advertiser-report-service.js";
+import { createDailySummaryService } from "./services/daily-summary-service.js";
+import { createFinanceService } from "./services/finance-service.js";
+import { createReportService } from "./services/report-service.js";
 
 export interface AnalyticsModuleDeps {
   readonly db: Database;
@@ -54,7 +69,10 @@ export interface AnalyticsModuleDeps {
   readonly i18n: I18n;
   readonly channels: ChannelsApi;
   readonly posts: PostsApi;
-  readonly tenantDirectory: Pick<TenantDirectory, "nextTenantNumber">;
+  readonly tenantDirectory: Pick<
+    TenantDirectory,
+    "nextTenantNumber" | "getDisplayNames" | "getUserLocale" | "listTenantAdminIds"
+  >;
   /** Standard post-card renderer owned by the posts module. */
   readonly renderPostCard: (
     ctx: BotContext,
@@ -69,6 +87,8 @@ export interface AnalyticsModuleDeps {
   readonly viewsEnabled: boolean;
   readonly publicBaseUrl: string | undefined;
   readonly statsQueue: Queue;
+  readonly notificationsQueue: Queue;
+  readonly defaultTimezone: string;
   readonly getBotApi: BotApiProvider;
   readonly rateLimiter: BotRateLimiter;
   readonly clock?: Clock;
@@ -92,6 +112,8 @@ export interface AnalyticsModule {
   readonly services: {
     readonly adDeals: AdDealService;
     readonly advertisers: AdvertiserService;
+    readonly finance: ReturnType<typeof createFinanceService>;
+    readonly reports: ReturnType<typeof createReportService>;
   };
 }
 
@@ -110,6 +132,40 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     posts: deps.posts,
     directory: deps.tenantDirectory,
     logger,
+  });
+  const finance = createFinanceService({
+    db: deps.db,
+    channels: deps.channels,
+    directory: deps.tenantDirectory,
+    logger,
+  });
+  const reports = createReportService({
+    db: deps.db,
+    posts: deps.posts,
+    channels: deps.channels,
+    logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+  const advertiserReports = createAdvertiserReportService({
+    db: deps.db,
+    posts: deps.posts,
+    channels: deps.channels,
+    templates: deps.templates,
+    i18n: deps.i18n,
+    logger,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  });
+  const dailySummary = createDailySummaryService({
+    db: deps.db,
+    channels: deps.channels,
+    posts: deps.posts,
+    directory: deps.tenantDirectory,
+    getBotApi: deps.getBotApi,
+    rateLimiter: deps.rateLimiter,
+    i18n: deps.i18n,
+    logger,
+    defaultTimezone: deps.defaultTimezone,
+    ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const menuContribution = createAdPostMenuContribution({
     deals: adDeals,
@@ -131,7 +187,13 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     posts: deps.posts,
     renderPostCard: deps.renderPostCard,
   };
-  const advertiserDeps = { advertisers, i18n: deps.i18n, logger };
+  const advertiserDeps = { advertisers, advertiserReports, i18n: deps.i18n, logger };
+  const financeDeps = {
+    finance,
+    channels: deps.channels,
+    i18n: deps.i18n,
+    ...(deps.clock ? { clock: deps.clock } : {}),
+  };
   const markingDeps = { channels: deps.channels, i18n: deps.i18n };
 
   const composer = new Composer<BotContext>();
@@ -157,6 +219,10 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
       createLabelTemplateConversation(markingDeps),
       LABEL_TEMPLATE_CONVERSATION,
     ),
+    createConversation<BotContext, BotConversationContext>(
+      createFinanceEntryConversation(financeDeps),
+      FINANCE_ENTRY_CONVERSATION,
+    ),
   );
   registerAdPostMenu(composer, menuDeps);
   registerAdvertisersMenu(composer, advertiserDeps);
@@ -167,6 +233,13 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     statsQueue: deps.statsQueue,
     viewsEnabled: deps.viewsEnabled,
   });
+  registerStatisticMenu(composer, {
+    reports,
+    finance,
+    channels: deps.channels,
+    directory: deps.tenantDirectory,
+  });
+  registerFinanceCommands(composer, financeDeps);
 
   const visible = (ctx: BotContext) => ctx.tenant !== undefined;
   const menuSections: MenuSection[] = [
@@ -188,6 +261,16 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
 
   const clock = deps.clock;
   const jobs: JobRegistration[] = [
+    createDailySummaryFanout({
+      db: deps.db,
+      notificationsQueue: deps.notificationsQueue,
+      logger,
+      defaultTimezone: deps.defaultTimezone,
+      ...(clock ? { clock } : {}),
+    }),
+    createDailySummaryUserJob({
+      sendForSubscription: (subscriptionId) => dailySummary.sendForSubscription(subscriptionId),
+    }),
     createMemberSnapshotsFanout({
       channels: deps.channels,
       statsQueue: deps.statsQueue,
@@ -228,11 +311,11 @@ export function createAnalyticsModule(deps: AnalyticsModuleDeps): AnalyticsModul
     publishGates: [adDeals.publishGate],
     contentTransformers: [adDeals.labelTransformer, clickTracking.clickTransformer],
     jobs,
-    schedulers: [memberSnapshotsScheduler()],
+    schedulers: [memberSnapshotsScheduler(), dailySummaryScheduler(deps.defaultTimezone)],
     routes: [],
     publishedListener,
     registerRoutes: (server) =>
       registerClickRedirectRoute(server, { clicks: clickTracking, logger }),
-    services: { adDeals, advertisers },
+    services: { adDeals, advertisers, finance, reports },
   };
 }

@@ -66,6 +66,12 @@ export function dealKeyboard(t: T, postNo: number): InlineKeyboardMarkup {
         { text: t("analytics-btn-erid"), callback_data: cb("ee") },
         { text: t("analytics-btn-label"), callback_data: cb("l") },
       ],
+      [
+        {
+          text: t("analytics-btn-advertiser-report"),
+          callback_data: encodeCallbackData("av", postNo, "r"),
+        },
+      ],
       [{ text: t("common-btn-back"), callback_data: encodeCallbackData("p", postNo, "card") }],
     ],
   };

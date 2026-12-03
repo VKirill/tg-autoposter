@@ -19,3 +19,45 @@ integrations-ai-error-timeout = ИИ не ответил за 30 секунд.
 integrations-ai-error-failed = ИИ вернул пустой ответ. Попробуйте ещё раз.
 integrations-ai-too-long = ИИ не уложился в { $limit } знаков.
 integrations-ai-post-not-editable = Этот пост уже опубликован, ИИ-правка недоступна.
+integrations-ics-card-button = 📅 Календарь для клиента
+integrations-ics-disabled = Календарь недоступен: на сервере не задан публичный адрес (PUBLIC_BASE_URL).
+integrations-ics-status = Ссылка активна с { $date }. Детализация: { $detail }.
+integrations-ics-none = Ссылки пока нет.
+integrations-ics-create = 🔗 Создать ссылку
+integrations-ics-regenerate = 🔁 Новая ссылка
+integrations-ics-created = Ссылка на календарь (сохраните её — повторно показать её нельзя):
+  { $url }
+integrations-ics-detail-busy = Занято
+integrations-ics-detail-type = Тип поста
+integrations-ics-detail-title = Заголовки
+integrations-ics-help = Google Календарь: «Другие календари» → «+» → «Добавить по URL» → вставьте ссылку.
+  iPhone: Настройки → Календарь → Учётные записи → Новая → Другое → «Подписной календарь» → вставьте ссылку.
+  Календари обновляются раз в несколько часов.
+integrations-ics-revoke = 🚫 Отозвать
+integrations-ics-revoke-confirm = Отозвать ссылку? Клиент перестанет видеть календарь.
+integrations-ics-revoked = Ссылка отозвана.
+integrations-ics-event-busy = Публикация
+integrations-ics-event-regular = Пост
+integrations-ics-event-ad = Реклама
+
+# Google Sheets content plan
+integrations-menu-sheets = 📊 Google Таблицы
+integrations-sheets-disabled = Синхронизация с Google Таблицами не настроена на этом сервере.
+integrations-sheets-instructions = Добавьте сервисный аккаунт { $email } в таблицу с правами редактора (Поделиться → вставьте email), затем отправьте ссылку на таблицу или её ID. /cancel — отмена.
+integrations-sheets-bad-link = Не похоже на ссылку или ID Google Таблицы. Попробуйте ещё раз. /cancel — отмена.
+integrations-sheets-no-access = Сервисный аккаунт { $email } не имеет доступа к таблице. Откройте ему доступ с правами редактора.
+integrations-sheets-not-found = Таблица не найдена. Проверьте ссылку.
+integrations-sheets-connected = Таблица «{ $title }» подключена. Синхронизирую расписание…
+integrations-sheets-sync-now = 🔄 Обновить
+integrations-sheets-delete = 🗑 Отключить
+integrations-sheets-delete-confirm = Отключить таблицу «{ $title }»? Данные в ней останутся.
+integrations-sheets-detail = Насколько подробно показывать план?
+integrations-sheets-detail-change = Детализация изменена на «{ $detail }». Синхронизирую…
+integrations-sheets-sync-failed = ⚠️ Не удалось обновить таблицу «{ $title }»: нет доступа.
+integrations-sheets-scope = Для каких каналов вести план?
+integrations-sheets-scope-all = Все каналы
+integrations-sheets-tab = Контент-план
+integrations-sheets-header = Дата|Время|Канал|Тип|Статус|Заголовок
+integrations-sheets-status-scheduled = Запланирован
+integrations-sheets-status-publishing = Публикуется
+integrations-sheets-status-published = Опубликован

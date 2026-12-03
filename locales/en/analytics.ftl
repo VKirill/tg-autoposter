@@ -73,3 +73,66 @@ analytics-btn-refresh-stats = 👁 Refresh views
 analytics-stats-refreshing = Refreshing stats…
 analytics-stats-captured = 👁 /post{ $postNo }: { $views } views, { $forwards } forwards, { $clicks } clicks
 analytics-stats-unavailable = views unavailable
+
+# Monthly reports, finance and daily summaries
+analytics-choose-channel = Choose a channel
+analytics-no-channels = No channels where you can see statistics
+analytics-month-out-of-range = This month is not available
+analytics-report = 📊 { $channel } — { $month }
+    👥 Subscribers: { $members } ({ $growth })
+    📝 Posts: { $total } — regular { $regular }, ads { $ad }
+    ✍️ By editor:
+    { $editors }
+    💰 Ad income: { $adIncome }
+    💵 Average price: { $avgPrice }
+    ➕ Extra income: { $extraIncome }
+    ➖ Expenses: { $expenses }
+    📈 Net profit: { $profit }
+    🎯 Cost per subscriber: { $costPerSubscriber }
+    ⏳ Unpaid: { $unpaid } ({ $unpaidCount })
+analytics-editor-line = • { $name } — { $count }
+analytics-btn-entries = 📒 Income and expenses
+analytics-btn-summary-on = 🔔 Summary: on
+analytics-btn-summary-off = 🔕 Summary: off
+analytics-summary-enabled = Daily summary enabled (9:00)
+analytics-summary-disabled = Summary disabled
+
+analytics-finance-ask = Send the amount and a comment, for example: 5000 ad purchase
+analytics-finance-invalid = Could not read the amount. Example: 5000 ad purchase
+analytics-finance-choose-category = Category?
+analytics-category-ads = Ad purchases
+analytics-category-content = Content and authors
+analytics-category-tools = Tools
+analytics-category-other = Other
+analytics-category-ads_outside = Ads outside the bot
+analytics-category-services = Services
+analytics-category-donations = Donations
+analytics-finance-saved = ✅ { $kind } #{ $number }: { $amount } · { $category } · { $channel }
+analytics-kind-income = Income
+analytics-kind-expense = Expense
+analytics-entries-title = 📒 { $month }: income and expenses
+analytics-entries-empty = No entries
+analytics-entry-line = #{ $number } · { $date } · { $sign }{ $amount } · { $category }
+analytics-btn-entry-delete = 🗑 #{ $number }
+analytics-entry-delete-confirm = Delete entry #{ $number }?
+analytics-entry-deleted = Deleted
+
+analytics-btn-advertiser-report = 📄 Advertiser report
+analytics-btn-advertiser-report-post = 📄 Advertiser report #{ $postNo }
+analytics-advertiser-report = 📄 Placement report
+    Channel: { $channel }
+    Post: { $link }
+    Published: { $publishedAt }
+    👁 Views: 1 h — { $v1 }, 24 h — { $v24 }, 48 h — { $v48 }
+    🔗 Clicks: { $clicks }
+    { $buttons }
+    ❤️ Reactions: { $reactions }
+    👥 Subscribers: { $members }
+analytics-advertiser-button-line = • { $text } — { $clicks }
+analytics-report-views-note = Views unavailable: no service account is connected on the server
+
+analytics-daily-summary = ☀️ Summary for { $date }
+    { $channels }
+analytics-summary-line = 📢 { $title }: 👥 { $members } ({ $delta }) · published yesterday { $published } · planned today { $scheduled } · rights { $rights }
+analytics-rights-ok = ✅
+analytics-rights-missing = ⚠️ missing: { $actions }

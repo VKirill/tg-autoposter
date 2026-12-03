@@ -42,6 +42,7 @@ describe("parseConfig", () => {
       "BOT_TOKEN",
       "ADMIN_TELEGRAM_IDS",
       "LLM_API_KEY",
+      "GOOGLE_SERVICE_ACCOUNT_JSON",
       "TELEGRAM_API_ID",
       "TELEGRAM_API_HASH",
       "MTPROTO_SESSION",
@@ -71,6 +72,12 @@ describe("parseConfig", () => {
       BOT_TOKEN: BOT_TOKEN,
       ADMIN_TELEGRAM_IDS: "1",
       LLM_API_KEY: "llm-test-key",
+      GOOGLE_SERVICE_ACCOUNT_JSON: Buffer.from(
+        JSON.stringify({
+          client_email: "sheets@example.iam.gserviceaccount.com",
+          private_key: "-----BEGIN PRIVATE KEY-----\ntest\n-----END PRIVATE KEY-----\n",
+        }),
+      ).toString("base64"),
       TELEGRAM_API_ID: "123456",
       TELEGRAM_API_HASH: "0123456789abcdef0123456789abcdef",
       MTPROTO_SESSION: "1AAWZF8test-session-value",
@@ -237,6 +244,40 @@ describe("LLM settings", () => {
   });
 });
 
+describe("GOOGLE_SERVICE_ACCOUNT_JSON", () => {
+  const serviceAccount = {
+    client_email: "sheets@project.iam.gserviceaccount.com",
+    private_key: "-----BEGIN PRIVATE KEY-----\ntest-key\n-----END PRIVATE KEY-----\n",
+  };
+  const encoded = Buffer.from(JSON.stringify(serviceAccount), "utf8").toString("base64");
+
+  it("parses a valid base64 service account", () => {
+    const config = parseConfig({ ...validEnv, GOOGLE_SERVICE_ACCOUNT_JSON: encoded });
+    expect(config.googleServiceAccount).toEqual({
+      clientEmail: serviceAccount.client_email,
+      privateKey: serviceAccount.private_key,
+    });
+    expect(describeConfig(config).googleSheets).toBe(true);
+  });
+
+  it("rejects non-base64 input without echoing it", () => {
+    const bad = "not-base64-google-secret";
+    const error = captureError({ ...validEnv, GOOGLE_SERVICE_ACCOUNT_JSON: bad });
+    expect(error.issues.map((issue) => issue.key)).toContain("GOOGLE_SERVICE_ACCOUNT_JSON");
+    expect(error.message).not.toContain(bad);
+  });
+
+  it("rejects JSON without private_key without echoing it", () => {
+    const bad = Buffer.from(JSON.stringify({ client_email: serviceAccount.client_email })).toString(
+      "base64",
+    );
+    const error = captureError({ ...validEnv, GOOGLE_SERVICE_ACCOUNT_JSON: bad });
+    expect(error.issues.map((issue) => issue.key)).toContain("GOOGLE_SERVICE_ACCOUNT_JSON");
+    expect(error.message).not.toContain(bad);
+    expect(error.message).not.toContain(serviceAccount.client_email);
+  });
+});
+
 describe("describeConfig", () => {
   it("contains only non-secret keys", () => {
     const summary = describeConfig(parseConfig(validEnv));
@@ -251,6 +292,7 @@ describe("describeConfig", () => {
       richMessagesEnabled: false,
       mediaDir: "/data/media",
       llm: false,
+      googleSheets: false,
       hostedMode: false,
       updatesMode: "polling",
       adminCount: 0,

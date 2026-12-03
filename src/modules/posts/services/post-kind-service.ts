@@ -15,6 +15,7 @@ import { postRepository } from "../repositories/post-repository.js";
 import type { PostRow } from "../schema.js";
 import { postErrors } from "./post-errors.js";
 import { identityRenderHooks, type RenderHooksRef } from "./render-hooks.js";
+import type { ScheduleEvents } from "./schedule-events.js";
 
 export interface PostKindServiceDeps {
   readonly db: Database;
@@ -24,6 +25,8 @@ export interface PostKindServiceDeps {
   readonly hooks?: RenderHooksRef;
   /** Task 26 lifecycle path; called after a kind change of a scheduled post. */
   readonly syncFollowUps?: (post: PostRow) => Promise<void>;
+  /** Committed schedule changes; absent in isolated service unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 export interface PostKindService {
@@ -102,6 +105,14 @@ export function createPostKindService(deps: PostKindServiceDeps): PostKindServic
         return row;
       });
       if (!updated) return err(postErrors.notFound());
+      if (updated.channelId && deps.scheduleEvents) {
+        await deps.scheduleEvents.emit({
+          tenantId: updated.tenantId,
+          channelId: updated.channelId,
+          postId: updated.id,
+          reason: "kind_changed",
+        });
+      }
       if (updated.status === "scheduled" && deps.syncFollowUps) {
         await deps.syncFollowUps(updated);
       }

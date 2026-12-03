@@ -66,6 +66,7 @@ export const REDACT_PATHS = [
 const QUERY_PATTERN = /\?.*$/s;
 const WEBHOOK_SECRET_PATTERN = /^(\/webhook\/[^/]+\/)[^/?#]+/;
 const MEDIA_TOKEN_PATTERN = /^(\/m\/)[^/?#]+/;
+const ICS_TOKEN_PATTERN = /^(\/ics\/)[^/?#]+/;
 
 /**
  * Removes the query string and secret path segments (webhook secrets, media
@@ -75,7 +76,8 @@ export function redactUrl(url: string): string {
   return url
     .replace(QUERY_PATTERN, "")
     .replace(WEBHOOK_SECRET_PATTERN, `$1${REDACTED}`)
-    .replace(MEDIA_TOKEN_PATTERN, `$1${REDACTED}`);
+    .replace(MEDIA_TOKEN_PATTERN, `$1${REDACTED}`)
+    .replace(ICS_TOKEN_PATTERN, `$1${REDACTED}`);
 }
 
 /**

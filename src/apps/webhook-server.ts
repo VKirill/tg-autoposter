@@ -13,6 +13,7 @@ import {
   startHttpServer,
 } from "../infrastructure/http/index.js";
 import { LOCALES_DIR, createI18n, type I18n } from "../infrastructure/i18n/index.js";
+import { createGoogleSheetsClient, type SheetsClient } from "../infrastructure/google/index.js";
 import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import { mediaFileLimits, type MediaFileLimits } from "../infrastructure/media/index.js";
@@ -81,6 +82,7 @@ export interface StartOptions {
   readonly overrides?: {
     readonly aiShortener?: AiShortener;
     readonly mediaFileLimits?: MediaFileLimits;
+    readonly sheetsClient?: SheetsClient;
   };
 }
 
@@ -241,6 +243,8 @@ export async function startWebhookServer(
     });
     const statsQueue = createQueue(QUEUE_NAMES.stats, redis);
     lifecycle.register(`queue:${QUEUE_NAMES.stats}`, () => statsQueue.close());
+    const notificationsQueue = createQueue(QUEUE_NAMES.notifications, redis);
+    lifecycle.register(`queue:${QUEUE_NAMES.notifications}`, () => notificationsQueue.close());
     const templates = createTemplatesModule({
       db: database.db,
       logger,
@@ -275,6 +279,8 @@ export async function startWebhookServer(
       viewsEnabled: config.mtprotoEnabled,
       publicBaseUrl: config.publicBaseUrl,
       statsQueue,
+      notificationsQueue,
+      defaultTimezone: config.defaultTimezone,
       getBotApi,
       rateLimiter,
       renderPostCard: (ctx, tenant, postNumber) => posts.renderPostCard(ctx, tenant, postNumber),
@@ -346,18 +352,32 @@ export async function startWebhookServer(
           logger,
         })
       : undefined;
+    const sheetsClient =
+      options.overrides?.sheetsClient ??
+      (config.googleServiceAccount
+        ? createGoogleSheetsClient({ ...config.googleServiceAccount, logger })
+        : undefined);
+    const sheetsServiceAccountEmail =
+      config.googleServiceAccount?.clientEmail ??
+      (options.overrides?.sheetsClient ? "sheets@example.invalid" : undefined);
     const integrations = createIntegrationsModule({
+      db: database.db,
       redis,
       logger,
       i18n,
       llmClient,
+      sheetsClient,
+      sheetsServiceAccountEmail,
       integrationsQueue,
       posts: posts.api,
       registerPostMenuContribution: posts.registerPostMenuContribution,
+      onScheduleChanged: posts.onScheduleChanged,
       channels: channels.api,
       tenantDirectory,
       getBotApi,
       llmDailyLimit: config.llmDailyLimit,
+      defaultTimezone: config.defaultTimezone,
+      publicBaseUrl: config.publicBaseUrl,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();

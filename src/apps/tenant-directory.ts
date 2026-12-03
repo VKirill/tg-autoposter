@@ -7,6 +7,7 @@ export function createTenantDirectory(tenants: TenantsModule): TenantDirectory {
     listTenantAdminIds: (tenantId) => tenants.listTenantAdminIds(tenantId),
     getUserLocale: (telegramUserId) => tenants.getUserLocale(telegramUserId),
     describeUser: (telegramUserId) => tenants.describeUser(telegramUserId),
+    getDisplayNames: (telegramUserIds) => tenants.getDisplayNames(telegramUserIds),
     nextTenantNumber: (db, tenantId, kind) => tenants.nextTenantNumber(db, tenantId, kind),
   };
 }

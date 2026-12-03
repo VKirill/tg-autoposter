@@ -30,6 +30,7 @@ import {
 import type { RepeatStore } from "../repositories/repeat-store.js";
 import type { PostRow } from "../schema.js";
 import { postErrors } from "./post-errors.js";
+import type { ScheduleEvents } from "./schedule-events.js";
 import { PUBLISH_JOB } from "./schedule-service.js";
 
 export const REPEAT_RUN_JOB = "repeat-run";
@@ -72,6 +73,8 @@ export interface RepeatServiceDeps {
   readonly channels: ChannelsApi;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Committed schedule changes; absent in isolated service unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 const notForChild = () => new DomainError("repeat_not_for_child", "posts-repeat-not-for-child");
@@ -209,6 +212,14 @@ export function createRepeatService(deps: RepeatServiceDeps): RepeatService {
 
       const { child, created } = await store.createChild(parent, slot, clock.now());
       if (!created) runLog.debug({ reason: "conflict_existing_child" }, "repeat run skipped");
+      if (created && child.channelId && deps.scheduleEvents) {
+        await deps.scheduleEvents.emit({
+          tenantId: child.tenantId,
+          channelId: child.channelId,
+          postId: child.id,
+          reason: "repeat",
+        });
+      }
       // Rethrows on failure so BullMQ retries; the unique slot prevents a second child.
       await scheduleJob(
         deps.publishQueue,

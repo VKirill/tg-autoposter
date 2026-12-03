@@ -113,6 +113,8 @@ export interface TenantsModule {
   describeUser(
     telegramUserId: number,
   ): Promise<{ firstName: string | null; username: string | null } | null>;
+  /** Display names for reports: `@username`, else first name, else `id<telegramUserId>`. */
+  getDisplayNames(telegramUserIds: readonly number[]): Promise<Map<number, string>>;
   /** Chosen language, else Telegram language, else the default locale. */
   getUserLocale(telegramUserId: number): Promise<Locale>;
   /** Next per-tenant human number for `kind` (`channel`, `post`, ...); runs inside `db` (may be a transaction). */
@@ -206,6 +208,19 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     async describeUser(telegramUserId) {
       const row = await telegramUserRepository.findById(db, telegramUserId);
       return row ? { firstName: row.firstName, username: row.username } : null;
+    },
+    async getDisplayNames(telegramUserIds) {
+      const names = new Map<number, string>();
+      await Promise.all(
+        [...new Set(telegramUserIds)].map(async (telegramUserId) => {
+          const row = await telegramUserRepository.findById(db, telegramUserId);
+          names.set(
+            telegramUserId,
+            row?.username ? `@${row.username}` : row?.firstName || `id${telegramUserId}`,
+          );
+        }),
+      );
+      return names;
     },
     getUserLocale: (telegramUserId) => users.getLocale(telegramUserId, undefined),
     nextTenantNumber: (tx, tenantId, kind) =>

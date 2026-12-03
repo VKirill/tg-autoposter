@@ -27,6 +27,7 @@ import { postViewOf, type PublishHooks } from "./publish-hooks.js";
 import { mergeDefaults } from "../models/post-options.js";
 import { identityRenderHooks, renderInputFor, type RenderHooksRef } from "./render-hooks.js";
 import { postErrors, scheduleErrors } from "./post-errors.js";
+import type { ScheduleEvents, ScheduleChangedEvent } from "./schedule-events.js";
 
 export const PUBLISH_JOB = "publish";
 
@@ -56,6 +57,8 @@ export interface ScheduleServiceDeps {
   readonly publishHooks?: Pick<PublishHooks, "runGates">;
   /** Stops a recurring series when its parent is cancelled (Task 27). */
   readonly repeat?: { stopRepeat(postId: string, reason: "parent_cancelled"): Promise<void> };
+  /** Committed schedule changes; absent in isolated service unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 type PostResult = Promise<Result<PostRow, DomainError>>;
@@ -77,6 +80,16 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
   const { db, channels, clock } = deps;
   const log = deps.logger.child({ component: "schedule" });
   const hooks = () => deps.hooks?.current ?? identityRenderHooks;
+
+  async function emitChanged(row: PostRow, reason: ScheduleChangedEvent["reason"]): Promise<void> {
+    if (!row.channelId || !deps.scheduleEvents) return;
+    await deps.scheduleEvents.emit({
+      tenantId: row.tenantId,
+      channelId: row.channelId,
+      postId: row.id,
+      reason,
+    });
+  }
 
   /** Who may schedule this post into its channel, and is the content publishable. */
   async function assertCanSchedule(
@@ -164,6 +177,7 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
     });
     if (!updated.ok) return updated;
     const { row, previous } = updated.value;
+    await emitChanged(row, previous.status === "scheduled" ? "rescheduled" : "scheduled");
 
     const job = await scheduleJob(
       deps.publishQueue,
@@ -224,6 +238,7 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
         return updated;
       });
       if (!row) return err(postErrors.notFound());
+      await emitChanged(row, "rescheduled");
       log.info({ ...tenantLogContext(tenant), postId, channelId: channel.id }, "post channel set");
       return ok(row);
     },
@@ -316,6 +331,7 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
         return row ? ok(row) : err(postErrors.notFound());
       });
       if (!updated.ok) return updated;
+      await emitChanged(updated.value, "cancelled");
       log.info({ ...tenantLogContext(tenant), postId }, "post cancelled");
       await deps.followUps.afterUnschedule(post);
       if (post.options.repeat) await deps.repeat?.stopRepeat(postId, "parent_cancelled");
@@ -345,7 +361,10 @@ export function createScheduleService(deps: ScheduleServiceDeps): ScheduleServic
         });
         return row ? ok(row) : err(postErrors.notFound());
       });
-      if (updated.ok) log.info({ ...tenantLogContext(tenant), postId }, "post marked published");
+      if (updated.ok) {
+        await emitChanged(updated.value, "published");
+        log.info({ ...tenantLogContext(tenant), postId }, "post marked published");
+      }
       return updated;
     },
   };

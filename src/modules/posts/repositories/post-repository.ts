@@ -171,7 +171,7 @@ export const postRepository = {
     return rows.map((row) => row.content.text.trim()).filter((text) => text !== "");
   },
 
-  /** Posts whose `coalesce(published_at, publish_at)` is in `[from, to)`, with the note title. */
+  /** Posts whose `coalesce(published_at, publish_at)` is in `[from, to)`, with note feed data. */
   async listPostsInRange(
     db: DbOrTx,
     tenantId: string,
@@ -181,7 +181,7 @@ export const postRepository = {
       to: Date;
       statuses: readonly PostStatus[];
     },
-  ): Promise<(PostRow & { noteTitle: string | null })[]> {
+  ): Promise<(PostRow & { noteTitle: string | null; noteText: string | null })[]> {
     if (query.statuses.length === 0) return [];
     const at = sql<Date>`coalesce(${posts.publishedAt}, ${posts.publishAt})`;
     const filters = [
@@ -195,12 +195,16 @@ export const postRepository = {
       filters.push(inArray(posts.channelId, [...query.channelIds]));
     }
     const rows = await db
-      .select({ post: posts, noteTitle: notes.title })
+      .select({ post: posts, noteTitle: notes.title, noteText: notes.content })
       .from(posts)
       .leftJoin(notes, eq(notes.id, posts.noteId))
       .where(and(...filters))
       .orderBy(asc(at), asc(posts.number));
-    return rows.map((row) => ({ ...row.post, noteTitle: row.noteTitle }));
+    return rows.map((row) => ({
+      ...row.post,
+      noteTitle: row.noteTitle,
+      noteText: row.noteText?.text ?? null,
+    }));
   },
 
   /** Locks a post for a lifecycle job; the job knows the tenant from the row. */

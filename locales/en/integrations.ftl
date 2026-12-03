@@ -19,3 +19,45 @@ integrations-ai-error-timeout = The AI did not answer within 30 seconds.
 integrations-ai-error-failed = The AI returned an empty answer. Try again.
 integrations-ai-too-long = The AI could not fit into { $limit } characters.
 integrations-ai-post-not-editable = This post is already published; AI editing is unavailable.
+integrations-ics-card-button = 📅 Client calendar
+integrations-ics-disabled = The calendar is unavailable: the server has no public address (PUBLIC_BASE_URL).
+integrations-ics-status = Link active since { $date }. Detail: { $detail }.
+integrations-ics-none = No link yet.
+integrations-ics-create = 🔗 Create link
+integrations-ics-regenerate = 🔁 New link
+integrations-ics-created = Calendar link (save it — it cannot be shown again):
+  { $url }
+integrations-ics-detail-busy = Busy only
+integrations-ics-detail-type = Post type
+integrations-ics-detail-title = Titles
+integrations-ics-help = Google Calendar: “Other calendars” → “+” → “From URL” → paste the link.
+  iPhone: Settings → Calendar → Accounts → Add Account → Other → “Add Subscribed Calendar” → paste the link.
+  Calendars refresh every few hours.
+integrations-ics-revoke = 🚫 Revoke
+integrations-ics-revoke-confirm = Revoke the link? The client will stop seeing the calendar.
+integrations-ics-revoked = Link revoked.
+integrations-ics-event-busy = Publication
+integrations-ics-event-regular = Post
+integrations-ics-event-ad = Advertising
+
+# Google Sheets content plan
+integrations-menu-sheets = 📊 Google Sheets
+integrations-sheets-disabled = Google Sheets sync is not configured on this server.
+integrations-sheets-instructions = Share the spreadsheet with service account { $email } as an editor (Share → paste the email), then send the spreadsheet link or its ID. /cancel cancels.
+integrations-sheets-bad-link = That does not look like a Google Sheets link or ID. Try again. /cancel cancels.
+integrations-sheets-no-access = Service account { $email } has no access to the spreadsheet. Share it with editor rights.
+integrations-sheets-not-found = Spreadsheet not found. Check the link.
+integrations-sheets-connected = Spreadsheet “{ $title }” connected. Syncing the schedule…
+integrations-sheets-sync-now = 🔄 Sync now
+integrations-sheets-delete = 🗑 Disconnect
+integrations-sheets-delete-confirm = Disconnect “{ $title }”? Its data stays.
+integrations-sheets-detail = How detailed should the plan be?
+integrations-sheets-detail-change = Detail changed to “{ $detail }”. Syncing…
+integrations-sheets-sync-failed = ⚠️ Could not update “{ $title }”: no access.
+integrations-sheets-scope = Which channels should the plan cover?
+integrations-sheets-scope-all = All channels
+integrations-sheets-tab = Content plan
+integrations-sheets-header = Date|Time|Channel|Type|Status|Title
+integrations-sheets-status-scheduled = Scheduled
+integrations-sheets-status-publishing = Publishing
+integrations-sheets-status-published = Published

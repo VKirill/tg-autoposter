@@ -10,6 +10,7 @@ import { encodeCallbackData, type TenantContext, type TenantRole } from "../../.
 import { isValidInn } from "../models/inn.js";
 import { formatMoney } from "../models/money.js";
 import type { AdvertiserField, AdvertiserService } from "../services/advertiser-service.js";
+import type { AdvertiserReportService } from "../services/advertiser-report-service.js";
 
 export const ADVERTISER_CREATE_CONVERSATION = "analytics-advertiser-create";
 export const ADVERTISER_EDIT_CONVERSATION = "analytics-advertiser-edit";
@@ -34,6 +35,7 @@ export interface AdvertiserEditConversationArg extends ActorArg {
 
 export interface AdvertisersMenuDeps {
   readonly advertisers: AdvertiserService;
+  readonly advertiserReports?: AdvertiserReportService;
   readonly i18n: I18n;
   readonly logger: Logger;
 }
@@ -301,6 +303,16 @@ export function registerAdvertisersMenu(
         [edit("name", "analytics-btn-adv-name"), edit("legalName", "analytics-btn-adv-legal")],
         [edit("inn", "analytics-btn-adv-inn"), edit("contact", "analytics-btn-adv-contact")],
         [edit("notes", "analytics-btn-adv-notes")],
+        ...deals
+          .filter((deal) => deal.postNumber !== null && deal.publishedAt !== null)
+          .map((deal) => [
+            {
+              text: ctx.t("analytics-btn-advertiser-report-post", {
+                postNo: deal.postNumber as number,
+              }),
+              callback_data: cb(deal.postNumber as number, "r"),
+            },
+          ]),
         [{ text: ctx.t("analytics-btn-adv-delete"), callback_data: cb(advertiserNo, "d") }],
         [{ text: ctx.t("common-btn-back"), callback_data: cb(0, "pg.0") }],
       ],
@@ -343,6 +355,20 @@ export function registerAdvertisersMenu(
     }
     if (number === 0) {
       await ctx.answerCallbackQuery({ text: ctx.t("common-error-expired") });
+      return;
+    }
+    if (action === "r" && deps.advertiserReports) {
+      const result = await deps.advertiserReports.send(tenant, number, ctx.locale, async (text) => {
+        await ctx.reply(text, { link_preview_options: { is_disabled: true } });
+      });
+      if (!result.ok) {
+        await ctx.answerCallbackQuery({
+          text: ctx.t(result.error.messageKey, result.error.params as never),
+          show_alert: true,
+        });
+        return;
+      }
+      await ctx.answerCallbackQuery();
       return;
     }
     if (action === "o") {

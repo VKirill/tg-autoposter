@@ -6,6 +6,7 @@ import type { PostEventType } from "../models/post-status.js";
 import type { PostRow } from "../schema.js";
 import type { LifecycleService } from "./lifecycle-service.js";
 import type { ScheduleService } from "./schedule-service.js";
+import type { ScheduleEvents } from "./schedule-events.js";
 
 export type BatchAction =
   | { readonly kind: "shift"; readonly deltaMinutes: number }
@@ -33,6 +34,8 @@ export interface BatchServiceDeps {
   readonly channels: Pick<ChannelsApi, "requirePermission">;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Committed batch schedule changes; absent in isolated service unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 export interface BatchService {
@@ -119,6 +122,14 @@ export function createBatchService(deps: BatchServiceDeps): BatchService {
             continue;
           }
           await deps.recordEvent(post, EVENT[action.kind], tenant.actorTelegramId);
+          if (post.channelId && deps.scheduleEvents) {
+            await deps.scheduleEvents.emit({
+              tenantId: post.tenantId,
+              channelId: post.channelId,
+              postId: post.id,
+              reason: "batch",
+            });
+          }
           changed += 1;
         } catch (error) {
           log.error({ err: error, postId: post.id }, "batch item failed");

@@ -51,12 +51,13 @@ import {
   type RepeatService,
 } from "./services/repeat-service.js";
 import { createLifecycleService, type LifecycleService } from "./services/lifecycle-service.js";
-import { createPostNotifier } from "./services/post-notifier.js";
+import { createPostNotifier, messageLink } from "./services/post-notifier.js";
 import { createPreviewService } from "./services/preview-service.js";
 import { createPostEditingApi, type PostEditingApi } from "./services/post-editing-api.js";
 import { createPostKindService, type PostKindService } from "./services/post-kind-service.js";
 import { postErrors } from "./services/post-errors.js";
 import { createScheduleService, type ScheduleService } from "./services/schedule-service.js";
+import { createScheduleEvents, type ScheduleChangedListener } from "./services/schedule-events.js";
 import { createSlotService } from "./services/slot-service.js";
 import { createRenderHooksRef, type PostRenderHooks } from "./services/render-hooks.js";
 import {
@@ -117,8 +118,9 @@ export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js
 export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";
-export type { PostSummary } from "./services/post-query-service.js";
+export type { FeedPost, PostSummary } from "./services/post-query-service.js";
 export type { EditablePost } from "./services/post-editing-api.js";
+export type { ScheduleChangedEvent, ScheduleChangedListener } from "./services/schedule-events.js";
 
 /** Public posts API used by later modules (lifecycle, templates, integrations). */
 export interface PostsApi {
@@ -134,7 +136,10 @@ export interface PostsApi {
   readonly getPostByNumber: DraftService["loadPostByNumber"];
   readonly getPostSummary: PostQueryService["getPostSummary"];
   readonly listPostsInRange: PostQueryService["listPostsInRange"];
+  readonly listScheduleForFeed: PostQueryService["listScheduleForFeed"];
   readonly getPostContent: PostQueryService["getPostContent"];
+  /** Public `t.me` link of a channel message; `null` for basic groups. */
+  readonly messageLink: typeof messageLink;
   /** Plain texts of the newest published posts in a channel, for AI style examples. */
   readonly listRecentPublishedTexts: PostQueryService["listRecentPublishedTexts"];
   /** Creates a draft in a chosen channel from machine-generated content. */
@@ -222,6 +227,8 @@ export interface PostsModule {
   registerPostMenuContribution(contribution: PostMenuContribution): void;
   /** Post-publish observers (Task 41); called isolated after the publish transaction. */
   registerPublishedListener(listener: PostPublishedListener): void;
+  /** Committed schedule changes (status, time, kind or channel); returns unsubscribe. */
+  onScheduleChanged(listener: ScheduleChangedListener): () => void;
   /** Re-renders the standard post card for extension modules that update post state. */
   renderPostCard(ctx: BotContext, tenant: TenantContext, postNumber: number): Promise<void>;
   /** System access to a post with its content and channel bot, tenant-scoped. */
@@ -246,6 +253,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
   const logger = deps.logger.child({ module: "posts" });
   const hooks = createRenderHooksRef();
   const publishHooks = createPublishHooks();
+  const scheduleEvents = createScheduleEvents(logger);
   const editor = createEditService({
     db: deps.db,
     channels: deps.channels,
@@ -394,6 +402,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     channels: deps.channels,
     clock,
     logger,
+    scheduleEvents,
   });
   const lifecycle = createLifecycleService({
     db: deps.db,
@@ -403,6 +412,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     clock,
     logger,
     repeat,
+    scheduleEvents,
   });
   const postKinds = createPostKindService({
     db: deps.db,
@@ -410,6 +420,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     logger,
     hooks,
     syncFollowUps: (post) => lifecycle.syncFollowUps(post),
+    scheduleEvents,
   });
   const followUps = deps.followUps ?? lifecycle;
   const schedule = createScheduleService({
@@ -423,6 +434,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     clock,
     hooks,
     publishHooks,
+    scheduleEvents,
   });
   const slots = createSlotService({ db: deps.db, channels: deps.channels, logger });
   const queries = createPostQueryService({
@@ -448,6 +460,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     channels: deps.channels,
     clock,
     logger,
+    scheduleEvents,
   });
   const composer = createPostsComposer({
     drafts,
@@ -502,6 +515,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       hooks,
       publishHooks,
       loadPostView,
+      scheduleEvents,
     }),
   ];
   const lifecycleHandlers = createLifecycleJobHandlers({
@@ -513,6 +527,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     notifier,
     clock,
     logger,
+    scheduleEvents,
   });
   for (const name of LIFECYCLE_JOBS) {
     jobs.push({ queue: "post-lifecycle", name, handle: lifecycleHandlers[name] });
@@ -539,7 +554,9 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       getPostByNumber: drafts.loadPostByNumber,
       getPostSummary: queries.getPostSummary,
       listPostsInRange: queries.listPostsInRange,
+      listScheduleForFeed: queries.listScheduleForFeed,
       getPostContent: queries.getPostContent,
+      messageLink,
       listRecentPublishedTexts: queries.listRecentPublishedTexts,
       createDraftFromContent: drafts.createDraftFromContent,
       validateContent: validate,
@@ -618,6 +635,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     registerContentTransformer: publishHooks.registerContentTransformer,
     registerPostMenuContribution: publishHooks.registerPostMenuContribution,
     registerPublishedListener: publishHooks.registerPublishedListener,
+    onScheduleChanged: scheduleEvents.onScheduleChanged,
     renderPostCard: (ctx, tenant, postNumber) =>
       renderPostCard(ctx, { queries, hooks, publishHooks }, tenant, postNumber),
     getPostView,

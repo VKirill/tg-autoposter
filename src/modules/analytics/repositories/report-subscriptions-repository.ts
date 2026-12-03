@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 
 import type { DbOrTx } from "../../../infrastructure/db/index.js";
 import { reportSubscriptions, type ReportSubscriptionRow } from "../schema.js";
@@ -55,6 +55,29 @@ export const reportSubscriptionsRepository = {
       .from(reportSubscriptions)
       .where(and(eq(reportSubscriptions.kind, kind), eq(reportSubscriptions.enabled, true)))
       .orderBy(asc(reportSubscriptions.createdAt), asc(reportSubscriptions.id));
+  },
+
+  /** Cross-tenant keyset page for the daily-summary fan-out. */
+  async listEnabledPage(
+    db: DbOrTx,
+    kind: string,
+    afterId: string | null,
+    limit: number,
+  ): Promise<ReportSubscriptionRow[]> {
+    const filters = [eq(reportSubscriptions.kind, kind), eq(reportSubscriptions.enabled, true)];
+    if (afterId) filters.push(gt(reportSubscriptions.id, afterId));
+    return db
+      .select()
+      .from(reportSubscriptions)
+      .where(and(...filters))
+      .orderBy(asc(reportSubscriptions.id))
+      .limit(limit);
+  },
+
+  /** System-job lookup by id; the job payload intentionally carries no tenant. */
+  async byIdForJob(db: DbOrTx, id: string): Promise<ReportSubscriptionRow | null> {
+    const [row] = await db.select().from(reportSubscriptions).where(eq(reportSubscriptions.id, id));
+    return row ?? null;
   },
 
   async disable(db: DbOrTx, tenantId: string, id: string): Promise<boolean> {

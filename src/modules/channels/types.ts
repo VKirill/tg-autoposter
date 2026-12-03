@@ -23,6 +23,8 @@ export interface TenantDirectory {
   describeUser(
     telegramUserId: number,
   ): Promise<{ firstName: string | null; username: string | null } | null>;
+  /** Display names for reports: `@username`, else first name, else `id<telegramUserId>`. */
+  getDisplayNames(telegramUserIds: readonly number[]): Promise<Map<number, string>>;
   /** Per-tenant human numbers; `kind` is free text (`channel`, `post`, ...). */
   nextTenantNumber(db: DbOrTx, tenantId: string, kind: string): Promise<number>;
 }

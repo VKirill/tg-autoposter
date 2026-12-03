@@ -27,6 +27,17 @@ export interface PostSummary {
   readonly noteTitle: string | null;
 }
 
+/** A publication entry exposed to calendar feeds and spreadsheet sync. */
+export interface FeedPost {
+  readonly postId: string;
+  readonly channelId: string;
+  readonly kind: "regular" | "ad";
+  readonly status: "scheduled" | "publishing" | "published";
+  readonly at: Date;
+  readonly title: string | null;
+  readonly messageLink: string | null;
+}
+
 export interface PlanItem {
   readonly post: PostRow;
   readonly note: NoteRow | null;
@@ -70,6 +81,13 @@ export interface PostQueryService {
     tenantId: string,
     query: { channelIds?: string[]; from: Date; to: Date; statuses: PostStatus[] },
   ): Promise<PostSummary[]>;
+  /** Publications of channels in a time window, shaped for external schedule exports. */
+  listScheduleForFeed(
+    tenantId: string,
+    channelIds: readonly string[],
+    from: Date,
+    to: Date,
+  ): Promise<FeedPost[]>;
   getPostContent(tenantId: string, postId: string): Promise<PostContentJson | null>;
   /** Plain texts of the newest published posts of one channel, for style examples. */
   listRecentPublishedTexts(tenantId: string, channelId: string, limit: number): Promise<string[]>;
@@ -229,6 +247,53 @@ export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
     async listPostsInRange(tenantId, query) {
       const rows = await postRepository.listPostsInRange(db, tenantId, query);
       return rows.map((row) => toSummary(row, row.noteTitle));
+    },
+
+    async listScheduleForFeed(tenantId, channelIds, from, to) {
+      const rows = await postRepository.listPostsInRange(db, tenantId, {
+        channelIds: [...channelIds],
+        from,
+        to,
+        statuses: ["scheduled", "publishing", "published"],
+      });
+      const uniqueChannelIds = [
+        ...new Set(rows.flatMap((row) => (row.channelId ? [row.channelId] : []))),
+      ];
+      const channelRows = await Promise.all(
+        uniqueChannelIds.map(async (channelId): Promise<readonly [string, ChannelView | null]> => [
+          channelId,
+          await channels.getChannel({ tenantId }, channelId),
+        ]),
+      );
+      const channelById = new Map(channelRows);
+      const feed = rows.flatMap((row) => {
+        const at = row.publishedAt ?? row.publishAt;
+        if (!at || !row.channelId) return [];
+        const firstLine = row.noteText?.split(/\r?\n/, 1)[0]?.trim() ?? "";
+        const title = row.noteTitle ?? (firstLine === "" ? null : firstLine.slice(0, 60));
+        const channel = row.channelId ? channelById.get(row.channelId) : null;
+        const firstMessageId = row.messageIds[0];
+        const messageLink =
+          row.status === "published" && channel?.username && firstMessageId !== undefined
+            ? `https://t.me/${channel.username}/${firstMessageId}`
+            : null;
+        return [
+          {
+            postId: row.id,
+            channelId: row.channelId,
+            kind: row.kind,
+            status: row.status as "scheduled" | "publishing" | "published",
+            at,
+            title,
+            messageLink,
+          },
+        ];
+      });
+      log.debug(
+        { tenantId, channels: channelIds.length, posts: feed.length },
+        "feed schedule loaded",
+      );
+      return feed;
     },
 
     async getPostContent(tenantId, postId) {

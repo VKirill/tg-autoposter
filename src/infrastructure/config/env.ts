@@ -18,6 +18,7 @@ export const OPTIONAL_KEYS = [
   "BOT_TOKEN",
   "ADMIN_TELEGRAM_IDS",
   "LLM_API_KEY",
+  "GOOGLE_SERVICE_ACCOUNT_JSON",
   "TELEGRAM_API_ID",
   "TELEGRAM_API_HASH",
   "MTPROTO_SESSION",
@@ -27,6 +28,38 @@ export const DEFAULT_TELEGRAM_API_ROOT = "https://api.telegram.org";
 
 const emptyToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
+
+export interface GoogleServiceAccount {
+  readonly clientEmail: string;
+  readonly privateKey: string;
+}
+
+/** Decodes a base64 service-account JSON key; returns null without exposing the input. */
+export function parseServiceAccount(raw: string): GoogleServiceAccount | null {
+  try {
+    const decoded = Buffer.from(raw, "base64").toString("utf8");
+    const value: unknown = JSON.parse(decoded);
+    if (value === null || typeof value !== "object") return null;
+    const record = value as Record<string, unknown>;
+    const clientEmail = record.client_email;
+    const privateKey = record.private_key;
+    if (typeof clientEmail !== "string" || !clientEmail.includes("@")) return null;
+    if (typeof privateKey !== "string" || !privateKey.includes("BEGIN PRIVATE KEY")) return null;
+    return { clientEmail, privateKey };
+  } catch {
+    return null;
+  }
+}
+
+export const GOOGLE_SERVICE_ACCOUNT_ISSUE =
+  "must be base64 of a service account JSON with client_email and private_key";
+
+function parseServiceAccountOrIssue(raw: string, ctx: z.RefinementCtx): GoogleServiceAccount {
+  const parsed = parseServiceAccount(raw);
+  if (parsed) return parsed;
+  ctx.addIssue({ code: "custom", message: GOOGLE_SERVICE_ACCOUNT_ISSUE });
+  return z.NEVER;
+}
 
 /** 32 bytes in standard base64 (`openssl rand -base64 32`). Never echoes the value. */
 function isBase64Key32(value: string): boolean {
@@ -55,6 +88,10 @@ const envSchema = z.object({
   LLM_DAILY_LIMIT: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1).max(10_000).default(30),
+  ),
+  GOOGLE_SERVICE_ACCOUNT_JSON: z.preprocess(
+    emptyToUndefined,
+    z.string().transform(parseServiceAccountOrIssue).optional(),
   ),
   APP_VERSION: z.preprocess(emptyToUndefined, z.string().min(1).default("dev")),
   SHUTDOWN_TIMEOUT_MS: z.preprocess(
@@ -143,6 +180,8 @@ export interface AppConfig {
   readonly llmModel: string;
   /** AI requests one user may make per UTC day. */
   readonly llmDailyLimit: number;
+  /** Google service account for Sheets sync. Never logged. */
+  readonly googleServiceAccount: GoogleServiceAccount | undefined;
   readonly appVersion: string;
   readonly shutdownTimeoutMs: number;
   /** Base64 key for secrets at rest (AES-256-GCM). Never logged. */
@@ -278,6 +317,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     llmBaseUrl: env.LLM_BASE_URL,
     llmModel: env.LLM_MODEL,
     llmDailyLimit: env.LLM_DAILY_LIMIT,
+    googleServiceAccount: env.GOOGLE_SERVICE_ACCOUNT_JSON,
     appVersion: env.APP_VERSION,
     shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_MS,
     encryptionKey: env.ENCRYPTION_KEY,
@@ -320,6 +360,7 @@ export function describeConfig(config: AppConfig) {
     richMessagesEnabled: config.richMessagesEnabled,
     mediaDir: config.mediaDir,
     llm: config.llmApiKey !== undefined,
+    googleSheets: config.googleServiceAccount !== undefined,
     hostedMode: config.hostedMode,
     updatesMode: config.updatesMode,
     adminCount: config.adminTelegramIds.length,

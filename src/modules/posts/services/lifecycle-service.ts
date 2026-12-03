@@ -29,6 +29,7 @@ import { postRepository } from "../repositories/post-repository.js";
 import type { PostRow } from "../schema.js";
 import type { PostFollowUps } from "./follow-ups.js";
 import { postErrors } from "./post-errors.js";
+import type { ScheduleEvents } from "./schedule-events.js";
 
 export type LifecyclePatch = Pick<PostOptions, "pin" | "unpinAfterMinutes" | "deleteAfterMinutes">;
 
@@ -93,6 +94,8 @@ export interface LifecycleServiceDeps {
   readonly logger: Logger;
   /** Keeps `repeat-<postId>` in step with the post (Task 27). */
   readonly repeat?: { syncScheduler(post: PostRow): Promise<void> };
+  /** Committed schedule changes; absent in isolated service unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 const PENDING = new Set(["waiting", "delayed", "prioritized", "paused"]);
@@ -254,6 +257,15 @@ export function createLifecycleService(deps: LifecycleServiceDeps): LifecycleSer
         clock.now(),
         tenant.actorTelegramId,
       );
+      const deleted = row ?? found.value;
+      if (deleted.channelId && deps.scheduleEvents) {
+        await deps.scheduleEvents.emit({
+          tenantId: deleted.tenantId,
+          channelId: deleted.channelId,
+          postId: deleted.id,
+          reason: "deleted",
+        });
+      }
       await cancelFollowUps(found.value.id);
       log.info({ tenantId: tenant.tenantId, postId: found.value.id }, "post marked deleted");
       return ok(row ?? found.value);

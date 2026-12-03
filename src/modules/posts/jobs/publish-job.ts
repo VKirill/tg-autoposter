@@ -35,6 +35,7 @@ import {
 } from "../services/render-hooks.js";
 import { messageLink, type PostNotifier } from "../services/post-notifier.js";
 import { PUBLISH_JOB, type PublishJobData } from "../services/schedule-service.js";
+import type { ScheduleChangedEvent, ScheduleEvents } from "../services/schedule-events.js";
 import { SendPlanError, executeSendPlan } from "../services/telegram-sender.js";
 
 export interface PublishResult {
@@ -59,6 +60,8 @@ export interface PublishJobDeps {
   readonly publishHooks?: PublishHooks;
   /** System access to the post view before the locking transaction. */
   readonly loadPostView?: (postId: string) => Promise<PostView | null>;
+  /** Committed schedule changes; absent in isolated job unit tests. */
+  readonly scheduleEvents?: Pick<ScheduleEvents, "emit">;
 }
 
 /** A job that finds `publish_at` this far ahead lost a race with a reschedule. */
@@ -109,6 +112,16 @@ const unknownButtons =
 export function createPublishProcessor(deps: PublishJobDeps) {
   const { db, channels, clock } = deps;
   const hooks = () => deps.hooks?.current ?? identityRenderHooks;
+
+  async function emitChanged(row: PostRow, reason: ScheduleChangedEvent["reason"]): Promise<void> {
+    if (!row.channelId || !deps.scheduleEvents) return;
+    await deps.scheduleEvents.emit({
+      tenantId: row.tenantId,
+      channelId: row.channelId,
+      postId: row.id,
+      reason,
+    });
+  }
 
   /** Moves a locked post to `to` when the transition is allowed; returns the new row. */
   async function transition(
@@ -169,7 +182,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         eventDetails?: PostEventDetails;
       } = {},
     ): Promise<PublishResult> {
-      await update(
+      const failedRow = await update(
         post.id,
         "failed",
         {
@@ -182,6 +195,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           details: { code, ...(options.eventDetails ?? {}) },
         },
       );
+      if (failedRow) await emitChanged(failedRow, "failed");
       log.warn({ code }, "post publish failed");
       if (channel && options.notify !== false) {
         const customParams = Object.fromEntries(
@@ -211,12 +225,13 @@ export function createPublishProcessor(deps: PublishJobDeps) {
       channel: ChannelView | null,
       code: string,
     ): Promise<PublishResult> {
-      await update(
+      const unknownRow = await update(
         post.id,
         "unknown",
         { lastErrorCode: code, lastErrorAt: clock.now() },
         { type: "unknown", details: { code } },
       );
+      if (unknownRow) await emitChanged(unknownRow, "failed");
       log.warn({ code }, "post state unknown");
       if (channel) {
         await deps.notifier.notifyEditor(
@@ -283,7 +298,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
             { lastErrorCode: "interrupted", lastErrorAt: clock.now() },
             { type: "unknown", details: { code: "interrupted" } },
           );
-          return { kind: "interrupted" as const, post: row ?? post };
+          return { kind: "interrupted" as const, post: row ?? post, changed: row !== null };
         }
         if (post.status !== "scheduled") return { kind: "skipped" as const, status: post.status };
         if (post.publishAt && post.publishAt.getTime() > clock.nowMs() + EARLY_TOLERANCE_MS) {
@@ -309,6 +324,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
           log.warn("publish job ran early: post was rescheduled");
           return { status: "early" };
         case "interrupted": {
+          if (first.changed) await emitChanged(first.post, "failed");
           const channel = first.post.channelId
             ? await channels.getChannel({ tenantId: first.post.tenantId }, first.post.channelId)
             : null;
@@ -413,6 +429,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         return { status: "skipped" };
       }
       log.info("publish started");
+      await emitChanged(claimed, "publishing");
 
       const handle = await deps.getBotApi(channel.botId);
       if (!handle) {
@@ -465,12 +482,13 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         }
         const lastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         if (lastAttempt) return fail(claimed, channel, failure.code);
-        await update(
+        const retryRow = await update(
           postId,
           "scheduled",
           { lastErrorCode: failure.code, lastErrorAt: clock.now() },
           null,
         );
+        if (retryRow) await emitChanged(retryRow, "scheduled");
         throw cause;
       }
 
@@ -491,6 +509,7 @@ export function createPublishProcessor(deps: PublishJobDeps) {
         "post published",
       );
       const row = published ?? claimed;
+      if (published) await emitChanged(published, "published");
       if (deps.publishHooks) {
         for (const listener of deps.publishHooks.publishedListeners()) {
           try {

@@ -9,6 +9,7 @@ import {
   parseEncryptionKey,
 } from "../infrastructure/crypto/index.js";
 import { createDatabase } from "../infrastructure/db/index.js";
+import { createGoogleSheetsClient, type SheetsClient } from "../infrastructure/google/index.js";
 import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import { createMtprotoViews } from "../infrastructure/mtproto/index.js";
@@ -72,6 +73,7 @@ export interface StartOptions {
   readonly overrides?: {
     readonly aiShortener?: AiShortener;
     readonly mediaFileLimits?: MediaFileLimits;
+    readonly sheetsClient?: SheetsClient;
   };
 }
 
@@ -259,6 +261,8 @@ export async function startWorker(
       viewsEnabled: config.mtprotoEnabled,
       publicBaseUrl: config.publicBaseUrl,
       statsQueue: producer(QUEUE_NAMES.stats),
+      notificationsQueue: producer(QUEUE_NAMES.notifications),
+      defaultTimezone: config.defaultTimezone,
       getBotApi,
       rateLimiter,
       // The worker never renders interactive post cards.
@@ -329,18 +333,32 @@ export async function startWorker(
           logger,
         })
       : undefined;
+    const sheetsClient =
+      options.overrides?.sheetsClient ??
+      (config.googleServiceAccount
+        ? createGoogleSheetsClient({ ...config.googleServiceAccount, logger })
+        : undefined);
+    const sheetsServiceAccountEmail =
+      config.googleServiceAccount?.clientEmail ??
+      (options.overrides?.sheetsClient ? "sheets@example.invalid" : undefined);
     const integrations = createIntegrationsModule({
+      db: database.db,
       redis: queueRedis,
       logger,
       i18n,
       llmClient,
+      sheetsClient,
+      sheetsServiceAccountEmail,
       integrationsQueue: producer(QUEUE_NAMES.integrations),
       posts: posts.api,
       registerPostMenuContribution: posts.registerPostMenuContribution,
+      onScheduleChanged: posts.onScheduleChanged,
       channels: channels.api,
       tenantDirectory,
       getBotApi,
       llmDailyLimit: config.llmDailyLimit,
+      defaultTimezone: config.defaultTimezone,
+      publicBaseUrl: config.publicBaseUrl,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();

@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const integrationDetail = pgEnum("integration_detail", ["busy", "type", "title"]);
+export const integrationSecretKind = pgEnum("integration_secret_kind", ["notion"]);
 
 const createdAt = () => timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow();
 
@@ -70,3 +71,28 @@ export const sheetLinks = pgTable(
 );
 
 export type SheetLinkRow = typeof sheetLinks.$inferSelect;
+
+/** Per-user integration secrets, encrypted with the infrastructure secret box. */
+export const integrationSecrets = pgTable(
+  "integration_secrets",
+  {
+    id: uuid().primaryKey(),
+    tenantId: uuid().notNull(),
+    telegramUserId: bigint({ mode: "number" }).notNull(),
+    kind: integrationSecretKind().notNull(),
+    encryptedValue: text().notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("integration_secrets_tenant_idx").on(table.tenantId),
+    uniqueIndex("integration_secrets_tenant_user_kind_uq").on(
+      table.tenantId,
+      table.telegramUserId,
+      table.kind,
+    ),
+  ],
+);
+
+export type IntegrationSecretRow = typeof integrationSecrets.$inferSelect;
+export type IntegrationSecretKind = (typeof integrationSecretKind.enumValues)[number];

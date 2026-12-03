@@ -32,6 +32,12 @@ export interface DraftServiceDeps {
   readonly hooks?: RenderHooksRef;
 }
 
+export interface ImportedNoteInput {
+  readonly title: string;
+  readonly content: PostContentJson;
+  readonly source: "import" | "notion";
+}
+
 export interface CreatedDraft {
   readonly note: NoteRow;
   readonly post: PostRow | null;
@@ -54,6 +60,11 @@ export interface DraftService {
     content: PostContentJson,
     options: { noteOnly: boolean },
   ): Promise<CreatedDraft>;
+  /** Creates notes in the import library without creating posts. */
+  createImportedNotes(
+    tenant: TenantContext,
+    notes: readonly ImportedNoteInput[],
+  ): Promise<number[]>;
   /** Creates a draft in a chosen channel from machine-generated content. */
   createDraftFromContent(
     tenant: TenantContext,
@@ -154,6 +165,33 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
         log.info({ ...tenantLogContext(tenant), noteId: result.note.id }, "note created");
       }
       return { ...result, issues };
+    },
+
+    async createImportedNotes(tenant, notesToCreate) {
+      if (notesToCreate.length === 0) return [];
+      const numbers = await db.transaction(async (tx) => {
+        const created: number[] = [];
+        for (const input of notesToCreate) {
+          const number = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "note");
+          const title = input.title.trim();
+          await noteRepository.insertNote(tx, {
+            tenantId: tenant.tenantId,
+            number,
+            kind: "imported",
+            title: title === "" ? null : title.slice(0, 100),
+            content: input.content,
+            source: input.source,
+            createdBy: tenant.actorTelegramId,
+          });
+          created.push(number);
+        }
+        return created;
+      });
+      log.info(
+        { ...tenantLogContext(tenant), count: numbers.length, source: notesToCreate[0]?.source },
+        "imported notes created",
+      );
+      return numbers;
     },
 
     async createDraftFromContent(tenant, channelId, content, { source }) {

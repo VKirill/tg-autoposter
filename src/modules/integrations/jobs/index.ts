@@ -6,9 +6,13 @@ import {
   calendarSyncPostJob,
   type CalendarSyncJobDeps,
 } from "./calendar-sync-job.js";
+import { notionImportJob, type NotionImportJobDeps } from "./notion-import-job.js";
 import { sheetsNightlyJob, sheetsSyncJob, type SheetsSyncJobDeps } from "./sheets-sync-job.js";
 
-export type IntegrationsJobsDeps = AiJobDeps & SheetsSyncJobDeps & CalendarSyncJobDeps;
+export type IntegrationsJobsDeps = AiJobDeps &
+  SheetsSyncJobDeps &
+  CalendarSyncJobDeps &
+  NotionImportJobDeps;
 
 /** Integrations jobs; every feature shares the `integrations` queue and dispatches by name. */
 export function integrationsJobs(deps: IntegrationsJobsDeps): JobRegistration[] {
@@ -19,5 +23,6 @@ export function integrationsJobs(deps: IntegrationsJobsDeps): JobRegistration[] 
     calendarSyncPostJob(deps),
     calendarSyncLinkJob(deps),
     calendarNightlyJob(deps),
+    notionImportJob(deps),
   ];
 }

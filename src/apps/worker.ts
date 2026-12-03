@@ -55,6 +55,7 @@ import {
   CALENDAR_NIGHTLY_SCHEDULER_ID,
   SHEETS_NIGHTLY_SCHEDULER_ID,
   createIntegrationsModule,
+  type NotionReaderFactory,
 } from "../modules/integrations/index.js";
 import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
@@ -87,6 +88,7 @@ export interface StartOptions {
     readonly sheetsClientFactory?: (sa: GoogleServiceAccount) => SheetsClient;
     readonly calendarClientFactory?: (sa: GoogleServiceAccount) => CalendarClient;
     readonly views?: MtprotoViews | null;
+    readonly notionReaderFactory?: NotionReaderFactory;
   };
 }
 
@@ -377,6 +379,9 @@ export async function startWorker(
       channels: channels.api,
       tenantDirectory,
       getBotApi,
+      rateLimiter,
+      secretBox,
+      notionReaderFactory: options.overrides?.notionReaderFactory,
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
       pendingInput,

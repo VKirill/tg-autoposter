@@ -42,7 +42,11 @@ function appendMedia(base: PostContentJson, extra: PostContentJson): PostContent
     media: [...base.media, ...extra.media],
     meta: {
       ...base.meta,
-      sourceMessageIds: [...base.meta.sourceMessageIds, ...extra.meta.sourceMessageIds],
+      sourceMessageIds: [
+        ...(base.meta?.sourceMessageIds ?? []),
+        ...(extra.meta?.sourceMessageIds ?? []),
+      ],
+      mediaGroupId: base.meta?.mediaGroupId ?? extra.meta?.mediaGroupId ?? null,
     },
   };
 }

@@ -68,3 +68,24 @@ integrations-sheets-header = Дата|Время|Канал|Тип|Статус|
 integrations-sheets-status-scheduled = Запланирован
 integrations-sheets-status-publishing = Публикуется
 integrations-sheets-status-published = Опубликован
+
+# Import into notes
+integrations-menu-import = 📥 Импорт
+integrations-import-notion = Notion
+integrations-import-archive = Архив Telegram
+integrations-notion-instructions = 1. Откройте notion.so/my-integrations → «New integration» (Internal).
+  2. Скопируйте «Internal Integration Secret» и пришлите сюда — я сразу удалю сообщение.
+  3. На странице Notion: «…» → «Connections» → добавьте интеграцию.
+integrations-notion-token-saved = Токен Notion сохранён в зашифрованном виде.
+integrations-notion-token-invalid = Notion не принял токен. Проверьте и пришлите снова.
+integrations-notion-token-not-deleted = ⚠️ Не удалось удалить сообщение с токеном — удалите его вручную.
+integrations-notion-token-missing = Сначала подключите Notion.
+integrations-notion-page-prompt = Пришлите ссылку на страницу Notion.
+integrations-notion-bad-link = Не вижу id страницы в ссылке.
+integrations-notion-not-found = Страница не найдена или не подключена к интеграции.
+integrations-notion-working = ⏳ Импортирую страницу…
+integrations-notion-done = ✅ Создана заметка /note{ $number }: { $length } знаков, картинок: { $images }.
+integrations-import-skipped = Пропущено блоков: { $skipped }.
+integrations-import-issues = Перед публикацией поправьте: { $issues }.
+integrations-notion-replace-token = 🔑 Заменить токен
+integrations-notion-delete-token = 🗑 Удалить токен

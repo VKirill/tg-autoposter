@@ -37,6 +37,18 @@ export interface UrlButton {
   url: string;
 }
 
+/** Auxiliary import/capture data. Ignored by `toSendPlan`. */
+export interface PostContentMeta {
+  sourceMessageIds?: number[];
+  mediaGroupId?: string | null;
+  importSource?: "notion" | "telegram-archive";
+  notionPageId?: string;
+  originalChatId?: number;
+  originalMessageId?: number;
+  originalDate?: string;
+  missingMedia?: boolean;
+}
+
 /** `text` is the message text when `media` is empty, otherwise the caption. */
 export interface PostContentJson {
   version: 1;
@@ -46,5 +58,5 @@ export interface PostContentJson {
   linkPreview: LinkPreviewJson | null;
   buttons: UrlButton[][];
   showCaptionAboveMedia: boolean;
-  meta: { sourceMessageIds: number[]; mediaGroupId: string | null };
+  meta?: PostContentMeta;
 }

@@ -86,6 +86,7 @@ export type {
   PostContentJson,
   ContentEntity,
   UrlButton,
+  PostContentMeta,
 } from "./models/post-content-json.js";
 export type { ContentIssue, ContentIssueCode } from "./models/post-content.js";
 export { parseLimitedHtml, toLimitedHtml, type TextEntity } from "./models/html-entities.js";
@@ -118,6 +119,7 @@ export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js
 export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";
+export type { ImportedNoteInput } from "./services/draft-service.js";
 export type { FeedPost, PostSummary } from "./services/post-query-service.js";
 export type { EditablePost } from "./services/post-editing-api.js";
 export type { ScheduleChangedEvent, ScheduleChangedListener } from "./services/schedule-events.js";
@@ -125,6 +127,7 @@ export type { ScheduleChangedEvent, ScheduleChangedListener } from "./services/s
 /** Public posts API used by later modules (lifecycle, templates, integrations). */
 export interface PostsApi {
   readonly createDraft: DraftService["createDraft"];
+  readonly createImportedNotes: DraftService["createImportedNotes"];
   readonly loadPost: DraftService["loadPost"];
   readonly loadPostByNumber: DraftService["loadPostByNumber"];
   readonly scheduleAt: ScheduleService["scheduleAt"];
@@ -543,6 +546,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
   return {
     api: {
       createDraft: drafts.createDraft,
+      createImportedNotes: drafts.createImportedNotes,
       loadPost: drafts.loadPost,
       loadPostByNumber: drafts.loadPostByNumber,
       scheduleAt: schedule.scheduleAt,

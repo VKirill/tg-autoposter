@@ -3,12 +3,18 @@ import type { Queue } from "bullmq";
 import { Composer } from "grammy";
 import type { Redis } from "ioredis";
 
+import type { SecretBox } from "../../infrastructure/crypto/index.js";
 import type { Database } from "../../infrastructure/db/index.js";
 import type { CalendarClient, SheetsClient } from "../../infrastructure/google/index.js";
 import type { I18n } from "../../infrastructure/i18n/index.js";
 import type { LlmClient } from "../../infrastructure/llm/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
-import type { JobRegistration, SchedulerRegistration } from "../../infrastructure/queue/index.js";
+import { createNotionReader } from "../../infrastructure/notion/index.js";
+import type {
+  BotRateLimiter,
+  JobRegistration,
+  SchedulerRegistration,
+} from "../../infrastructure/queue/index.js";
 import type {
   BotContext,
   BotConversationContext,
@@ -35,6 +41,13 @@ import {
   SHEETS_CONNECT_CONVERSATION,
   sheetsMenuSection,
 } from "./handlers/sheets-menu.js";
+import { importMenuSection, registerImportMenu } from "./handlers/import-menu.js";
+import {
+  createNotionPageConversation,
+  createNotionTokenConversation,
+  NOTION_PAGE_CONVERSATION,
+  NOTION_TOKEN_CONVERSATION,
+} from "./handlers/notion-conversation.js";
 import { integrationsJobs } from "./jobs/index.js";
 import {
   createAiAssistantService,
@@ -47,6 +60,11 @@ import {
   type CalendarSyncService,
 } from "./services/calendar-sync-service.js";
 import { createLlmQuota } from "./services/llm-quota.js";
+import {
+  createNotionImportService,
+  type NotionImportService,
+  type NotionReaderFactory,
+} from "./services/notion-import-service.js";
 import {
   createSheetsService,
   type SheetsService,
@@ -62,7 +80,13 @@ export {
   CALENDAR_NIGHTLY_SCHEDULER_ID,
 } from "./services/calendar-sync-service.js";
 export { SHEETS_NIGHTLY_JOB, SHEETS_NIGHTLY_SCHEDULER_ID } from "./services/sheets-service.js";
+export type {
+  NotionImportJobData,
+  NotionImportService,
+  NotionReaderFactory,
+} from "./services/notion-import-service.js";
 export { AI_JOB } from "./services/ai-assistant-service.js";
+export { NOTION_IMPORT_JOB } from "./services/notion-import-service.js";
 
 export interface IntegrationsModuleDeps {
   readonly db: Database;
@@ -74,6 +98,8 @@ export interface IntegrationsModuleDeps {
   readonly calendarClient: CalendarClient | undefined;
   readonly sheetsServiceAccountEmail: string | undefined;
   readonly integrationsQueue: Queue;
+  readonly secretBox: SecretBox;
+  readonly notionReaderFactory?: NotionReaderFactory;
   readonly posts: PostsApi;
   readonly registerPostMenuContribution: PostsModule["registerPostMenuContribution"];
   readonly onScheduleChanged: PostsModule["onScheduleChanged"];
@@ -81,6 +107,7 @@ export interface IntegrationsModuleDeps {
   readonly tenantDirectory: TenantDirectory;
   readonly getBotApi: BotApiProvider;
   readonly pendingInput: PendingInputStore;
+  readonly rateLimiter: BotRateLimiter;
   readonly llmDailyLimit: number;
   readonly defaultTimezone: string;
   readonly clock?: Clock;
@@ -90,6 +117,7 @@ export interface IntegrationsModule {
   readonly aiAssistant: AiAssistantService;
   readonly calendar: CalendarSyncService;
   readonly sheets: SheetsService;
+  readonly notionImport: NotionImportService;
   readonly composer: Composer<BotContext>;
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
@@ -141,6 +169,19 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
+  const notionReaderFactory =
+    deps.notionReaderFactory ?? ((token: string) => createNotionReader(token, { logger }));
+  const notionImport = createNotionImportService({
+    db: deps.db,
+    integrationsQueue: deps.integrationsQueue,
+    secretBox: deps.secretBox,
+    notionReaderFactory,
+    getBotApi: deps.getBotApi,
+    directory: deps.tenantDirectory,
+    i18n: deps.i18n,
+    logger,
+  });
+
   deps.onScheduleChanged((event) => sheets.markDirty(event));
   deps.onScheduleChanged((event) => calendar.onScheduleChanged(event));
 
@@ -167,6 +208,21 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     ),
   );
   registerSheetsMenu(composer, sheetsMenuDeps);
+  const notionConversationDeps = { notion: notionImport, i18n: deps.i18n, logger };
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createNotionTokenConversation(notionConversationDeps),
+      NOTION_TOKEN_CONVERSATION,
+    ),
+  );
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createNotionPageConversation(notionConversationDeps),
+      NOTION_PAGE_CONVERSATION,
+    ),
+  );
+  const importMenuDeps = { notion: notionImport, channels: deps.channels };
+  registerImportMenu(composer, importMenuDeps);
 
   const menuSections: MenuSection[] = [
     {
@@ -179,6 +235,7 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
         return (await deps.channels.listChannelsWithPermission(ctx.tenant, "create")).length > 0;
       },
     },
+    importMenuSection(importMenuDeps),
     sheetsMenuSection(sheetsMenuDeps),
   ];
 
@@ -205,6 +262,7 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     aiAssistant,
     calendar,
     sheets,
+    notionImport,
     composer,
     jobs: integrationsJobs({
       assistant: aiAssistant,
@@ -221,6 +279,9 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
       sheetsClient: deps.sheetsClient,
       calendarClient: deps.calendarClient,
       channels: deps.channels,
+      secretBox: deps.secretBox,
+      notionReaderFactory,
+      rateLimiter: deps.rateLimiter,
     }),
     schedulers,
     menuSections,

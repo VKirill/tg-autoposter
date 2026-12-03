@@ -53,7 +53,10 @@ import {
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
-import { createIntegrationsModule } from "../modules/integrations/index.js";
+import {
+  createIntegrationsModule,
+  type NotionReaderFactory,
+} from "../modules/integrations/index.js";
 import { createMediaModule } from "../modules/media/index.js";
 import { createPostsModule } from "../modules/posts/index.js";
 import {
@@ -92,6 +95,7 @@ export interface StartOptions {
     readonly sheetsClientFactory?: (sa: GoogleServiceAccount) => SheetsClient;
     readonly calendarClientFactory?: (sa: GoogleServiceAccount) => CalendarClient;
     readonly views?: MtprotoViews | null;
+    readonly notionReaderFactory?: NotionReaderFactory;
   };
 }
 
@@ -388,6 +392,9 @@ export async function startWebhookServer(
       channels: channels.api,
       tenantDirectory,
       getBotApi,
+      rateLimiter,
+      secretBox,
+      notionReaderFactory: options.overrides?.notionReaderFactory,
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
       pendingInput,

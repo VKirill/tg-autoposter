@@ -68,3 +68,24 @@ integrations-sheets-header = Date|Time|Channel|Type|Status|Title
 integrations-sheets-status-scheduled = Scheduled
 integrations-sheets-status-publishing = Publishing
 integrations-sheets-status-published = Published
+
+# Import into notes
+integrations-menu-import = 📥 Import
+integrations-import-notion = Notion
+integrations-import-archive = Telegram archive
+integrations-notion-instructions = 1. Open notion.so/my-integrations → “New integration” (Internal).
+  2. Copy the “Internal Integration Secret” and send it here — I will delete the message at once.
+  3. On the Notion page: “…” → “Connections” → add the integration.
+integrations-notion-token-saved = The Notion token is saved encrypted.
+integrations-notion-token-invalid = Notion rejected the token. Check it and send again.
+integrations-notion-token-not-deleted = ⚠️ Could not delete the message with the token — delete it manually.
+integrations-notion-token-missing = Connect Notion first.
+integrations-notion-page-prompt = Send the Notion page link.
+integrations-notion-bad-link = No page id found in the link.
+integrations-notion-not-found = The page was not found or is not connected to the integration.
+integrations-notion-working = ⏳ Importing the page…
+integrations-notion-done = ✅ Created note /note{ $number }: { $length } characters, { $images } images.
+integrations-import-skipped = Skipped blocks: { $skipped }.
+integrations-import-issues = Fix before publishing: { $issues }.
+integrations-notion-replace-token = 🔑 Replace token
+integrations-notion-delete-token = 🗑 Delete token

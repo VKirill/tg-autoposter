@@ -85,6 +85,13 @@
       "when": 1796265771112,
       "tag": "0011_google_calendar_links",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796267376071,
+      "tag": "0012_integration_secrets",
+      "breakpoints": true
     }
   ]
 }

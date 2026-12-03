@@ -35,6 +35,9 @@ importers:
       '@grammyjs/menu':
         specifier: 1.5.0
         version: 1.5.0(grammy@1.48.0)
+      '@notionhq/client':
+        specifier: 5.34.0
+        version: 5.34.0
       bullmq:
         specifier: ^6.7.10
         version: 6.7.10(ioredis@6.1.0)
@@ -969,6 +972,10 @@ packages:
     resolution: {integrity: sha512-PRBiOqK4mcR0rvm6nybO7pSOYRR2Zza0+43UK2IvbVGelzMqZViiZJmOWGuWOX678QKESO6YrHx36z43nSS6iQ==}
     cpu: [x64]
     os: [win32]
+
+  '@notionhq/client@5.34.0':
+    resolution: {integrity: sha512-kNDZ6QAW13Lh0i44O5HKA4IqJR78zt/aQy/hf+8qlkPyeiHqVdEiLyxLbeyycCONZYH7swNxqDx8h7xwtToNaQ==}
+    engines: {node: '>=22'}
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -3012,6 +3019,8 @@ snapshots:
 
   '@msgpackr-extract/msgpackr-extract-win32-x64@3.0.7':
     optional: true
+
+  '@notionhq/client@5.34.0': {}
 
   '@oxc-project/types@0.160.0': {}
 

@@ -57,6 +57,7 @@
     "@grammyjs/auto-retry": "2.0.2",
     "@grammyjs/conversations": "2.1.1",
     "@grammyjs/menu": "1.5.0",
+    "@notionhq/client": "5.34.0",
     "bullmq": "^6.7.10",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",

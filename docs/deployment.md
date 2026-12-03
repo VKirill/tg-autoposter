@@ -1,8 +1,8 @@
-[← Development](development.md) · [Back to README](../README.md)
+[← Development](development.md) · [Back to README](../README.md) · [Self-hosting →](self-hosting.md)
 
 # Deployment
 
-Production and staging run on the same OVH server as two independent Docker Compose stacks behind Angie. They use different directories, Compose projects, images, ports, volumes and environment files. Deploys go only through GitHub Actions.
+Production and staging run on the same OVH server as two independent Docker Compose stacks behind Angie. They use different directories, Compose projects, images, ports, volumes and environment files. Deploys go only through GitHub Actions. The one-time cut-over runbook later in this document moved the live server into this state before the v1 release; keep it for rebuilding the server from scratch.
 
 ## Docker Image
 

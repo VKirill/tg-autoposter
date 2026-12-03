@@ -1,3 +1,10 @@
+---
+title: Development
+status: active
+updated: 2026-12-03
+tags: [development, environment, testing]
+---
+
 [Back to README](../README.md) · [Deployment →](deployment.md)
 
 # Development
@@ -15,47 +22,70 @@
 
 ## Environment Variables
 
-Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty values count as unset. On error the process exits and lists invalid keys with reasons, never values.
+Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty values count as unset. On error the process exits and lists invalid keys with reasons, never values. `ENV_KEYS` in the same file is the machine-readable list checked by `test/env-docs.test.ts`.
 
-| Variable                      | Required | Default                                    | Purpose                                                                                                                                                                                                           |
-| ----------------------------- | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                    | no       | `development`                              | `development`, `test` or `production`                                                                                                                                                                             |
-| `LOG_LEVEL`                   | no       | `debug` in development, `info` otherwise   | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                                                                                                                                      |
-| `DATABASE_URL`                | yes      | —                                          | `postgres://` connection URL                                                                                                                                                                                      |
-| `WEBHOOK_DATABASE_POOL_MAX`   | no       | `10`                                       | PostgreSQL connections of the webhook process                                                                                                                                                                     |
-| `REDIS_URL`                   | yes      | —                                          | `redis://` or `rediss://` URL                                                                                                                                                                                     |
-| `HTTP_HOST`                   | no       | `0.0.0.0`                                  | HTTP bind address                                                                                                                                                                                                 |
-| `HTTP_PORT`                   | no       | `3000`                                     | HTTP port                                                                                                                                                                                                         |
-| `PUBLIC_BASE_URL`             | no       | —                                          | Public HTTPS URL for tenant webhooks (used from the next milestone)                                                                                                                                               |
-| `APP_VERSION`                 | no       | `dev`                                      | Build version; the git SHA in Docker                                                                                                                                                                              |
-| `SHUTDOWN_TIMEOUT_MS`         | no       | `10000`                                    | Upper bound for graceful shutdown                                                                                                                                                                                 |
-| `ENCRYPTION_KEY`              | yes      | —                                          | Key for bot tokens and integration secrets at rest (AES-256-GCM). `openssl rand -base64 32`                                                                                                                       |
-| `ENCRYPTION_KEY_PREVIOUS`     | no       | —                                          | Previous key, still accepted for decryption during rotation                                                                                                                                                       |
-| `DEFAULT_LOCALE`              | no       | `ru`                                       | Bot language for users whose Telegram language is unknown (`ru` or `en`)                                                                                                                                          |
-| `DEFAULT_TIMEZONE`            | no       | `Europe/Moscow`                            | IANA time zone for new channels                                                                                                                                                                                   |
-| `TELEGRAM_API_ROOT`           | no       | `https://api.telegram.org`                 | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                                                                                                                                          |
-| `BOT_SEND_RATE_PER_SECOND`    | no       | `25`                                       | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)                                                                                                                                 |
-| `RICH_MESSAGES_ENABLED`       | no       | `false`                                    | Offer rich messages as a long-post format                                                                                                                                                                         |
-| `MEDIA_DIR`                   | no       | `/data/media`                              | Directory for media temp files, link-preview images and watermark cache                                                                                                                                           |
-| `LLM_API_KEY`                 | no       | —                                          | DeepSeek API key; empty hides AI buttons                                                                                                                                                                          |
-| `LLM_BASE_URL`                | no       | `https://api.deepseek.com`                 | OpenAI-compatible base URL                                                                                                                                                                                        |
-| `LLM_MODEL`                   | no       | `deepseek-flash`                           | Model id                                                                                                                                                                                                          |
-| `LLM_DAILY_LIMIT`             | no       | `30`                                       | AI requests per user per day                                                                                                                                                                                      |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | no       | —                                          | Base64 service-account JSON for Google Sheets and Google Calendar sync; empty hides both features. Never commit the decoded key                                                                                   |
-| `BOT_TOKEN`                   | no       | —                                          | Primary bot token from @BotFather. Without it no bot runs (WARN at startup). Required when `HOSTED_MODE=true`                                                                                                     |
-| `ADMIN_TELEGRAM_IDS`          | no       | —                                          | Comma-separated Telegram user ids of instance admins; the first one owns the instance. Empty: the first `/start` claims a self-hosted instance                                                                    |
-| `ALERT_CHAT_ID`               | no       | —                                          | Chat that receives alerts from the primary bot; empty sends to every instance admin                                                                                                                               |
-| `HOSTED_MODE`                 | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                                                                  |
-| `UPDATES_MODE`                | no       | `auto`                                     | `auto`, `webhook` or `polling`. `auto` picks `webhook` when `PUBLIC_BASE_URL` is set. `webhook` requires `PUBLIC_BASE_URL`, and it must be `https://` unless `TELEGRAM_API_ROOT` points to a Local Bot API server |
-| `WEBHOOK_UPDATE_PROCESSING`   | no       | `queue`                                    | `queue` accepts webhooks in the webhook process and handles them in the worker; `inline` handles them in the webhook process itself                                                                               |
-| `SOURCE_CODE_URL`             | no       | `https://github.com/VKirill/tg-autoposter` | Link shown to users who open a private instance                                                                                                                                                                   |
-| `SUPPORT_URL`                 | no       | —                                          | Support chat or bot link shown in /help                                                                                                                                                                           |
-| `UPDATES_CHANNEL_URL`         | no       | —                                          | Service news channel link shown in /help                                                                                                                                                                          |
-| `TELEGRAM_API_ID`             | no       | —                                          | my.telegram.org app id; Local Bot API and MTProto views                                                                                                                                                           |
-| `TELEGRAM_API_HASH`           | no       | —                                          | my.telegram.org app hash (secret)                                                                                                                                                                                 |
-| `MTPROTO_SESSION`             | no       | —                                          | MTProto service session for post views (secret; `pnpm mtproto:login`)                                                                                                                                             |
+### Core
 
-Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HTTP_HOST_PORT`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`; see [Deployment](deployment.md).
+| Variable                    | Required | Default                                    | Purpose                                                                                                                                                         |
+| --------------------------- | -------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                  | no       | `development`                              | `development`, `test` or `production`                                                                                                                           |
+| `LOG_LEVEL`                 | no       | `debug` in development, `info` otherwise   | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                                                                                    |
+| `DATABASE_URL`              | yes      | —                                          | `postgres://` connection URL                                                                                                                                    |
+| `WEBHOOK_DATABASE_POOL_MAX` | no       | `10`                                       | PostgreSQL connections of the webhook process (1–200); workers keep their own smaller pools                                                                     |
+| `REDIS_URL`                 | yes      | —                                          | `redis://` or `rediss://` URL                                                                                                                                   |
+| `HTTP_HOST`                 | no       | `0.0.0.0`                                  | HTTP bind address                                                                                                                                               |
+| `HTTP_PORT`                 | no       | `3000`                                     | HTTP port inside the process or container                                                                                                                       |
+| `PUBLIC_BASE_URL`           | no       | —                                          | Public base URL for tenant webhooks, signed media previews and click redirects. Required for webhook mode; it must be `https://` when the cloud Bot API is used |
+| `APP_VERSION`               | no       | `dev`                                      | Build version; the git SHA in Docker                                                                                                                            |
+| `SHUTDOWN_TIMEOUT_MS`       | no       | `10000`                                    | Upper bound for graceful shutdown                                                                                                                               |
+| `DEFAULT_LOCALE`            | no       | `ru`                                       | Bot language for users whose Telegram language is unknown (`ru` or `en`)                                                                                        |
+| `DEFAULT_TIMEZONE`          | no       | `Europe/Moscow`                            | IANA time zone for new channels                                                                                                                                 |
+| `HOSTED_MODE`               | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                |
+| `UPDATES_MODE`              | no       | `auto`                                     | `auto`, `webhook` or `polling`. `auto` picks `webhook` when `PUBLIC_BASE_URL` is set; `webhook` requires `PUBLIC_BASE_URL`                                      |
+| `WEBHOOK_UPDATE_PROCESSING` | no       | `queue`                                    | `queue` accepts and deduplicates updates in the webhook process and handles them in the worker; `inline` handles them in the webhook process itself             |
+| `SOURCE_CODE_URL`           | no       | `https://github.com/VKirill/tg-autoposter` | Link shown to users who open a private instance                                                                                                                 |
+| `SUPPORT_URL`               | no       | —                                          | Support chat or bot link shown in `/help`                                                                                                                       |
+| `UPDATES_CHANNEL_URL`       | no       | —                                          | Service news channel link shown in `/help`                                                                                                                      |
+
+### Telegram
+
+| Variable                   | Required | Default                    | Purpose                                                                                                              |
+| -------------------------- | -------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `BOT_TOKEN`                | no       | —                          | Primary bot token from @BotFather. Without it no bot runs (WARN at startup). Required when `HOSTED_MODE=true`        |
+| `TELEGRAM_API_ROOT`        | no       | `https://api.telegram.org` | Bot API server; a Local Bot API server is `http://telegram-bot-api:8081`                                             |
+| `BOT_SEND_RATE_PER_SECOND` | no       | `25`                       | Sends per second per bot in jobs (per-bot token bucket; Telegram allows about 30)                                    |
+| `TELEGRAM_API_ID`          | no       | —                          | my.telegram.org app id; Local Bot API and MTProto views                                                              |
+| `TELEGRAM_API_HASH`        | no       | —                          | my.telegram.org app hash (secret)                                                                                    |
+| `MTPROTO_SESSION`          | no       | —                          | MTProto service session for post views (secret; `pnpm mtproto:login`). Requires both my.telegram.org app credentials |
+
+### Security
+
+| Variable                  | Required | Default | Purpose                                                                                                                                        |
+| ------------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENCRYPTION_KEY`          | yes      | —       | Key for bot tokens and integration secrets at rest (AES-256-GCM). Generate: `openssl rand -base64 32`                                          |
+| `ENCRYPTION_KEY_PREVIOUS` | no       | —       | Previous key, still accepted for decryption during rotation                                                                                    |
+| `ADMIN_TELEGRAM_IDS`      | no       | —       | Comma-separated Telegram user ids of instance admins; the first one owns the instance. Empty: the first `/start` claims a self-hosted instance |
+
+### Features
+
+| Variable                      | Required | Default                    | Purpose                                                                                                                         |
+| ----------------------------- | -------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `RICH_MESSAGES_ENABLED`       | no       | `false`                    | Offer rich messages as a long-post format                                                                                       |
+| `MEDIA_DIR`                   | no       | `/data/media`              | Directory for media temp files, link-preview images and watermark cache                                                         |
+| `LLM_API_KEY`                 | no       | —                          | DeepSeek or another OpenAI-compatible API key; empty hides AI controls                                                          |
+| `LLM_BASE_URL`                | no       | `https://api.deepseek.com` | OpenAI-compatible base URL                                                                                                      |
+| `LLM_MODEL`                   | no       | `deepseek-flash`           | Model id                                                                                                                        |
+| `LLM_DAILY_LIMIT`             | no       | `30`                       | AI requests per user per UTC day                                                                                                |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | no       | —                          | Base64 service-account JSON for Google Sheets and Google Calendar sync; empty hides both features. Never commit the decoded key |
+
+### Monitoring
+
+| Variable         | Required | Default | Purpose                                                                                      |
+| ---------------- | -------- | ------- | -------------------------------------------------------------------------------------------- |
+| `ALERT_CHAT_ID`  | no       | —       | Telegram chat that receives instance alerts from the primary bot; empty sends to every admin |
+| `WEBHOOK_TIMING` | no       | `false` | Add `Server-Timing` phase measurements to webhook responses for load-test diagnostics        |
+
+Docker Compose also reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `HTTP_HOST_PORT`, `TG_AUTOPOSTER_VERSION`, `DOMAIN`, `COMPOSE_PROFILES`, `IMAGE_NAME` and `IMAGE_TAG`; see [Deployment](deployment.md) and [Self-hosting](self-hosting.md).
 
 ## Post views (optional MTProto)
 
@@ -70,25 +100,48 @@ The worker schedules view capture at 1 h, 24 h and 48 h after publish, so first 
 
 ## Processes
 
-| Entry point                  | Role                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------- |
-| `src/apps/webhook-server.ts` | Health, webhook intake and polling for all active bots, primary bot bootstrap   |
-| `src/apps/worker.ts`         | BullMQ workers: `webhook`, `system`, `maintenance`, `publish`, `post-lifecycle` |
-| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                                   |
+| Entry point                  | Role                                                                                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/apps/webhook-server.ts` | Fastify health and readiness, signed media and click routes, tenant webhook intake, primary bot bootstrap, polling when there is no public URL |
+| `src/apps/worker.ts`         | Every BullMQ worker and scheduler, including queued webhook updates, module jobs, monitoring and the `system` queue                            |
+| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                                                                                                  |
 
-In webhook mode the HTTP process only validates and enqueues updates; the worker runs the grammY pipeline from the `webhook` queue. In polling mode the webhook-server process still handles updates itself.
+Both bot-facing processes compose the same modules through `src/apps/bot-runtime.ts` (`composeBotRuntime`) and install the middleware chain from `src/apps/bot-pipeline.ts`. The composer order is `tenants`, then `channels`, `templates`, `media`, `audience`, `analytics`, `integrations`, `admin`, and `posts` last. The `posts` composer ends with the capture handler: any private message from someone allowed to create posts becomes a draft.
+
+In webhook mode with `WEBHOOK_UPDATE_PROCESSING=queue` (the default), the HTTP process verifies the path secret and Telegram secret header, deduplicates the update in Redis, enqueues it in the `webhook` queue and answers quickly. The worker builds the same grammY runtime and calls `bot.handleUpdate`. With `WEBHOOK_UPDATE_PROCESSING=inline`, the webhook process handles the update itself; this is the legacy single-process path and a debugging option. In polling mode the webhook-server process always handles updates itself.
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
 
+### Queues
+
+| Queue            | Work                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `system`         | Internal smoke and health jobs                                                                   |
+| `webhook`        | Telegram updates accepted by the webhook HTTP route                                              |
+| `publish`        | Scheduled post publishing                                                                        |
+| `post-lifecycle` | Album flushing, pin/unpin/delete follow-ups, delete reminders, recurring posts, reaction refresh |
+| `media`          | Watermarks, slideshow rendering and link-preview images                                          |
+| `stats`          | Post-view capture and channel member snapshots                                                   |
+| `audience`       | Join-request approval, welcome messages and subscriber broadcasts                                |
+| `integrations`   | AI requests, Google Sheets and Google Calendar sync, Notion and archive imports                  |
+| `notifications`  | Admin announcements, editor notifications and daily-summary delivery                             |
+| `maintenance`    | Webhook health, rights checks, failure aggregation, queue monitoring and alert digests           |
+
 ## Modules
 
-| Module     | Owns                                                                                                                                      |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `tenants`  | Tenants, Telegram users, bots and their tokens, onboarding, access check, main menu, `/lang`, `/bot`                                      |
-| `channels` | Channels, groups and forums of a bot, the bot's rights there, team roles and permissions, invite links, forum topics learned from updates |
-| `posts`    | Notes, draft posts from private messages, scheduling, slot grids, publishing, pin/unpin/auto-delete, recurring posts, batch edits         |
+| Module         | Owns                                                                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenants`      | Tenants, Telegram users, primary/managed/token bots and encrypted tokens, onboarding, access check, main menu, `/lang`, `/help`, `/updatebot` |
+| `channels`     | Channels, groups and forums, bot rights, team roles and permissions, invite links, channel cards, forum topics                                |
+| `posts`        | Notes, draft posts, scheduling, slot grids, content plan, publishing, pin/unpin/auto-delete, recurring posts, batch edits, long-post choices  |
+| `templates`    | Channel templates, signatures, URL/comment/reaction buttons, hidden text, quizzes, watermark settings, long-post rendering                    |
+| `media`        | Watermark and slideshow pipelines, processed media records, media-job status on post cards                                                    |
+| `analytics`    | Advertisers, ad deals and marking, finance entries, statistics reports, clicks, reactions, post views, member growth, daily summaries         |
+| `audience`     | Join-request automation, welcome messages, subscriber records, broadcasts                                                                     |
+| `integrations` | AI assistant, Google Sheets sync, Google Calendar «ПОСТ» events, Notion import, Telegram archive import                                       |
+| `admin`        | Instance admin panel, bot and tenant disabling, announcements, failure aggregation, monitoring and alerts                                     |
 
-Module composers run in this order after the tenants composer: `channels`, later modules, and `posts` last. The `posts` composer ends with the capture handler: any private message from someone allowed to create posts becomes a draft.
+Only HTTP-owning modules expose routes: signed media previews live under `/m/`, click redirects under `/r/`, and tenant webhooks under `/webhook/<bot-id>/<secret>`. The integrations module does not serve a public HTTP route: Google Calendar events are written into the calendar owner’s own calendar through the Google service account.
 
 ## Audience
 
@@ -120,10 +173,18 @@ The publish job writes `message_ids` and `published` in one transaction. A job t
 
 ## Scheduled Maintenance Jobs
 
-| Scheduler id                 | Queue / job                      | When                                 |
-| ---------------------------- | -------------------------------- | ------------------------------------ |
-| `maintenance-webhook-health` | `maintenance` / `webhook-health` | Every hour                           |
-| `maintenance-rights-check`   | `maintenance` / `rights-check`   | Daily at 06:00 in `DEFAULT_TIMEZONE` |
+| Scheduler id                   | Queue / job                         | When                                                                 |
+| ------------------------------ | ----------------------------------- | -------------------------------------------------------------------- |
+| `maintenance-webhook-health`   | `maintenance` / `webhook-health`    | Every hour                                                           |
+| `maintenance-rights-check`     | `maintenance` / `rights-check`      | Daily at 06:00 in `DEFAULT_TIMEZONE`                                 |
+| `maintenance-daily-summary`    | `maintenance` / `daily-summary`     | Daily at 09:00 in `DEFAULT_TIMEZONE`                                 |
+| `maintenance-member-snapshots` | `maintenance` / `member-snapshots`  | Every 6 hours at minute 15 UTC                                       |
+| `maintenance-alert-flush`      | `maintenance` / `alert-flush`       | Every 5 minutes                                                      |
+| `maintenance-queue-watch`      | `maintenance` / `queue-watch`       | Every minute                                                         |
+| `maintenance-alert-digest`     | `maintenance` / `alert-digest`      | Daily at 09:00 in `DEFAULT_TIMEZONE`                                 |
+| `maintenance-sheets-nightly`   | `integrations` / `sheets-nightly`   | Daily at 03:30 in `DEFAULT_TIMEZONE` when Sheets is enabled          |
+| `maintenance-calendar-nightly` | `integrations` / `calendar-nightly` | Daily at 03:40 in `DEFAULT_TIMEZONE` when Google Calendar is enabled |
+| `repeat-<postId>`              | `post-lifecycle` / `repeat-run`     | Dynamic scheduler of one recurring post                              |
 
 ## Logging and Redaction
 
@@ -142,23 +203,33 @@ Use `childLogger(logger, { tenantId, botId, jobId, queue })` so every line in a 
 
 ## Tests
 
-| Command                 | Scope                                                                             |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `pnpm test:unit`        | `src/**/*.test.ts` and `test/architecture-boundaries.test.ts`; no services needed |
-| `pnpm test:integration` | `test/**/*.test.ts` against real Postgres and Redis, run one file at a time       |
-| `pnpm test`             | Both projects                                                                     |
+| Command                 | Scope                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm test:unit`        | `src/**/*.test.ts`, `scripts/**/*.test.ts`, architecture boundary, documentation-link, env-documentation, deploy-documentation and self-host package tests; no services needed |
+| `pnpm test:integration` | Other `test/**/*.test.ts` files against real Postgres and Redis, run one file at a time                                                                                        |
+| `pnpm test`             | Both projects                                                                                                                                                                  |
 
-Integration tests use `DATABASE_URL` and `REDIS_URL`, defaulting to the dev Compose ports, and fail fast with a hint when the services are down. They cover migrations on a fresh database (and a second idempotent run), `/readyz` with Redis up and unreachable, a `system:ping` job round trip and graceful shutdown without open handles.
+Integration tests use `DATABASE_URL` and `REDIS_URL`, defaulting to the dev Compose ports, and fail fast with a hint when the services are down. Do not use Redis database 0 for test runs; local integration commands in this repository use database 7, for example `REDIS_URL=redis://127.0.0.1:6380/7`. Tests cover migrations on a fresh database (and a second idempotent run), `/readyz` with Redis up and unreachable, queue round trips, grammY flows through the fake Bot API and graceful shutdown without open handles.
 
 Tests are quiet by default (`LOG_LEVEL=silent`). A failing integration test prints the log lines it captured. Run `LOG_LEVEL=debug pnpm test` to stream logs live.
 
+## Load testing
+
+`pnpm load:test` builds the app and runs the local launch scenario: 1000 synthetic tenant bots, a webhook flood and a 5000-post publish burst against isolated infrastructure. It uses the `tg_autoposter_load` database, Redis database 15 and the fake Bot API; it never sends traffic to Telegram. The method, flags, targets and measured results are in [Load testing](load-testing.md).
+
 ## Localization
 
-Every user-visible string comes from Fluent files `locales/<lang>/<area>.ftl` (`ru` is the default, `en` the second locale). Keys are `<area>-<kebab-name>`, where the area is the file name, for example `common-btn-back` in `common.ftl`. Handlers call `ctx.t(key, params)`; jobs call `i18n.t(locale, key, params)`. A missing key falls back to the default locale and is logged once at WARN. `src/infrastructure/i18n/locales.test.ts` fails when a file or a key exists in one locale only.
+Every user-visible string comes from Fluent files `locales/<lang>/<area>.ftl` (`ru` is the default, `en` the second locale). Keys are `<area>-<kebab-name>`, where the area is the file name, for example `common-btn-back` in `common.ftl`. Handlers call `ctx.t(key, params)`; jobs call `i18n.t(locale, key, params)`. A missing key falls back to the default locale and is logged once at WARN.
+
+To add or change a user-facing string:
+
+1. Add the same key to the matching `locales/ru/<area>.ftl` and `locales/en/<area>.ftl` files.
+2. Use `ctx.t()` in handlers or `i18n.t()` in jobs; never hardcode the user-facing text.
+3. Run `pnpm test:unit`: `src/infrastructure/i18n/locales.test.ts` fails when a file or a key exists in one locale only, and the architecture tests reject hardcoded UI strings in module handlers.
 
 ## Architecture Boundaries
 
-The layout and rules come from the project architecture guide: feature modules in `src/modules/<name>/` (`handlers/`, `routes/`, `jobs/`, `services/`, `repositories/`, `models/`, `schema.ts`, `index.ts`), shared plumbing in `src/infrastructure/`, generic helpers in `src/shared/`, composition roots in `src/apps/`.
+The layout and rules come from the project architecture guide: nine feature modules in `src/modules/<name>/` (`handlers/`, `routes/`, `jobs/`, `services/`, `repositories/`, `models/`, `schema.ts`, `index.ts`), shared plumbing in `src/infrastructure/`, generic helpers in `src/shared/`, composition roots in `src/apps/`.
 
 `pnpm lint` enforces them with `no-restricted-imports` in `eslint.config.js`:
 
@@ -176,11 +247,14 @@ The layout and rules come from the project architecture guide: feature modules i
 
 ## Database Migrations
 
-Each module will own its tables in `schema.ts`, re-exported by `src/infrastructure/db/schema.ts`. Change a schema, run `pnpm db:generate`, review the SQL in `drizzle/`, then `pnpm migrate`. The baseline migration `drizzle/0000_baseline.sql` creates no objects; it initializes the migrations journal.
+Each module owns its tables in `schema.ts`, re-exported by `src/infrastructure/db/schema.ts`. Change a schema, run `pnpm db:generate`, review the SQL in `drizzle/`, then `pnpm migrate`. The baseline migration `drizzle/0000_baseline.sql` creates no objects; it initializes the migrations journal.
 
 Columns are snake_case through Drizzle `casing: "snake_case"` (set in `drizzle.config.ts` and `createDatabase()`); name TypeScript properties in camelCase and do not pass column names. Repositories take `db: DbOrTx` first, so the same method works inside `db.transaction(async (tx) => …)`.
 
 ## See Also
 
-- [Deployment](deployment.md) — Docker image, staging stack and the deploy pipeline
+- [Deployment](deployment.md) — Docker image, staging and production architecture, CI/CD and rollback
+- [Self-hosting](self-hosting.md) — one-token install, HTTPS, updates and backups
+- [User guide](user-guide.md) — bot commands and posting workflows in Russian and English
+- [Load testing](load-testing.md) — capacity method, targets and results
 - [README](../README.md) — quick start and commands

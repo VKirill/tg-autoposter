@@ -1,4 +1,4 @@
-[Back to README](../README.md) · [Development](development.md) · [Deployment](deployment.md)
+[← Deployment](deployment.md) · [Back to README](../README.md) · [User guide →](user-guide.md)
 
 # Self-hosting
 

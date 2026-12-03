@@ -5,7 +5,7 @@ updated: 2026-12-03
 tags: [load, performance, launch]
 ---
 
-[Back to README](../README.md) · [Development →](development.md)
+[← User guide](user-guide.md) · [Back to README](../README.md)
 
 # Load testing
 

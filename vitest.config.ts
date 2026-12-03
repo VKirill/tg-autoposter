@@ -14,6 +14,8 @@ export default defineConfig({
             "scripts/**/*.test.ts",
             "test/architecture-boundaries.test.ts",
             "test/deploy-docs.test.ts",
+            "test/docs-links.test.ts",
+            "test/env-docs.test.ts",
             "test/self-host-package.test.ts",
           ],
           environment: "node",
@@ -27,6 +29,8 @@ export default defineConfig({
           exclude: [
             "test/architecture-boundaries.test.ts",
             "test/deploy-docs.test.ts",
+            "test/docs-links.test.ts",
+            "test/env-docs.test.ts",
             "test/self-host-package.test.ts",
           ],
           environment: "node",

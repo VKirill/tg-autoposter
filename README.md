@@ -16,7 +16,7 @@ Open-source Telegram autoposting service: connect your own bot, then schedule, p
 
 ## Use the hosted bot
 
-The owner's hosted instance is free: open [@vechkasov_post_bot](https://t.me/vechkasov_post_bot), send `/start`, connect your own bot with the managed-bot button or a @BotFather token, and add that bot as an administrator to your channels. Production runs at [tg.vechkasov.ru](https://tg.vechkasov.ru/healthz); the bot-less staging instance runs at [stage.tg.vechkasov.ru](https://stage.tg.vechkasov.ru/healthz).
+The owner's hosted instance is free: open [@vechkasov_post_bot](https://t.me/vechkasov_post_bot), send `/start`, connect your own bot with the managed-bot button or a @BotFather token, and add that bot as an administrator to your channels. Production runs at `tg.vechkasov.ru`, with a bot-less staging instance at `stage.tg.vechkasov.ru`; see [Deployment](docs/deployment.md).
 
 ## Self-host
 

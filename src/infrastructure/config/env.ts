@@ -182,6 +182,8 @@ const envSchema = z.object({
   UPDATES_CHANNEL_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^https$/ }).optional()),
 });
 
+export const ENV_KEYS = Object.keys(envSchema.shape) as readonly string[];
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly logLevel: LogLevel;

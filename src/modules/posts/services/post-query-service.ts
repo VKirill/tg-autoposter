@@ -1,3 +1,5 @@
+import { and, eq, sql } from "drizzle-orm";
+
 import type { Database } from "../../../infrastructure/db/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import { DAY_MS, type Clock, type TenantContext } from "../../../shared/index.js";
@@ -7,7 +9,7 @@ import type { NoteKind, PostKind, PostStatus } from "../models/post-status.js";
 import { noteRepository } from "../repositories/note-repository.js";
 import { postEventRepository } from "../repositories/post-event-repository.js";
 import { postRepository } from "../repositories/post-repository.js";
-import type { NoteRow, PostEventRow, PostRow } from "../schema.js";
+import { notes, type NoteRow, type PostEventRow, type PostRow } from "../schema.js";
 
 export const PLAN_DAYS = 14;
 export const PAGE_SIZE = 10;
@@ -91,6 +93,12 @@ export interface PostQueryService {
   getPostContent(tenantId: string, postId: string): Promise<PostContentJson | null>;
   /** Plain texts of the newest published posts of one channel, for style examples. */
   listRecentPublishedTexts(tenantId: string, channelId: string, limit: number): Promise<string[]>;
+  /** Original message ids already imported from one external chat, for duplicate-free re-imports. */
+  findImportedOriginalIds(
+    tenantId: string,
+    importSource: "notion" | "telegram-archive",
+    originalChatId: number,
+  ): Promise<Set<number>>;
   /** May this user see the post (tenant admins: all; members: their channels and own drafts). */
   canView(tenant: TenantContext, post: PostRow): Promise<boolean>;
 }
@@ -304,6 +312,27 @@ export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
 
     async listRecentPublishedTexts(tenantId, channelId, limit) {
       return postRepository.listRecentPublishedTexts(db, tenantId, channelId, limit);
+    },
+
+    async findImportedOriginalIds(tenantId, importSource, originalChatId) {
+      const rows = await db
+        .select({
+          originalMessageId: sql<string | null>`${notes.content}->'meta'->>'originalMessageId'`,
+        })
+        .from(notes)
+        .where(
+          and(
+            eq(notes.tenantId, tenantId),
+            sql`${notes.content}->'meta'->>'importSource' = ${importSource}`,
+            sql`${notes.content}->'meta'->>'originalChatId' = ${String(originalChatId)}`,
+          ),
+        );
+      return new Set(
+        rows.flatMap((row) => {
+          const id = Number(row.originalMessageId);
+          return Number.isSafeInteger(id) ? [id] : [];
+        }),
+      );
     },
   };
   return service;

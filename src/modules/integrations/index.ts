@@ -34,6 +34,10 @@ import {
   createAiGenerateConversation,
 } from "./handlers/ai-generate-conversation.js";
 import { createAiPostMenuContribution, registerAiHandlers } from "./handlers/ai-handlers.js";
+import {
+  ARCHIVE_CONVERSATION,
+  createArchiveConversation,
+} from "./handlers/archive-conversation.js";
 import { createCalendarCardSection, registerCalendarMenu } from "./handlers/calendar-menu.js";
 import {
   createSheetsConnectConversation,
@@ -59,6 +63,10 @@ import {
   createCalendarSyncService,
   type CalendarSyncService,
 } from "./services/calendar-sync-service.js";
+import {
+  createArchiveImportService,
+  type ArchiveImportService,
+} from "./services/archive-import-service.js";
 import { createLlmQuota } from "./services/llm-quota.js";
 import {
   createNotionImportService,
@@ -85,8 +93,19 @@ export type {
   NotionImportService,
   NotionReaderFactory,
 } from "./services/notion-import-service.js";
+export type {
+  ArchiveImportJobData,
+  ArchiveImportService,
+  ArchiveScanJobData,
+} from "./services/archive-import-service.js";
+export type { ArchiveImportReport, ExportMessage } from "./models/telegram-export.js";
 export { AI_JOB } from "./services/ai-assistant-service.js";
 export { NOTION_IMPORT_JOB } from "./services/notion-import-service.js";
+export {
+  ARCHIVE_CLEANUP_JOB,
+  ARCHIVE_IMPORT_JOB,
+  ARCHIVE_SCAN_JOB,
+} from "./services/archive-import-service.js";
 
 export interface IntegrationsModuleDeps {
   readonly db: Database;
@@ -110,6 +129,8 @@ export interface IntegrationsModuleDeps {
   readonly rateLimiter: BotRateLimiter;
   readonly llmDailyLimit: number;
   readonly defaultTimezone: string;
+  readonly publicBaseUrl: string | undefined;
+  readonly mediaDir: string;
   readonly clock?: Clock;
 }
 
@@ -118,6 +139,7 @@ export interface IntegrationsModule {
   readonly calendar: CalendarSyncService;
   readonly sheets: SheetsService;
   readonly notionImport: NotionImportService;
+  readonly archiveImport: ArchiveImportService;
   readonly composer: Composer<BotContext>;
   readonly jobs: readonly JobRegistration[];
   readonly schedulers: readonly SchedulerRegistration[];
@@ -181,6 +203,15 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     i18n: deps.i18n,
     logger,
   });
+  const archiveImport = createArchiveImportService({
+    redis: deps.redis,
+    integrationsQueue: deps.integrationsQueue,
+    getBotApi: deps.getBotApi,
+    directory: deps.tenantDirectory,
+    i18n: deps.i18n,
+    logger,
+    mediaDir: deps.mediaDir,
+  });
 
   deps.onScheduleChanged((event) => sheets.markDirty(event));
   deps.onScheduleChanged((event) => calendar.onScheduleChanged(event));
@@ -221,7 +252,13 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
       NOTION_PAGE_CONVERSATION,
     ),
   );
-  const importMenuDeps = { notion: notionImport, channels: deps.channels };
+  composer.use(
+    createConversation<BotContext, BotConversationContext>(
+      createArchiveConversation({ archive: archiveImport, i18n: deps.i18n }),
+      ARCHIVE_CONVERSATION,
+    ),
+  );
+  const importMenuDeps = { notion: notionImport, archive: archiveImport, channels: deps.channels };
   registerImportMenu(composer, importMenuDeps);
 
   const menuSections: MenuSection[] = [
@@ -263,6 +300,7 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
     calendar,
     sheets,
     notionImport,
+    archiveImport,
     composer,
     jobs: integrationsJobs({
       assistant: aiAssistant,
@@ -282,6 +320,7 @@ export function createIntegrationsModule(deps: IntegrationsModuleDeps): Integrat
       secretBox: deps.secretBox,
       notionReaderFactory,
       rateLimiter: deps.rateLimiter,
+      mediaDir: deps.mediaDir,
     }),
     schedulers,
     menuSections,

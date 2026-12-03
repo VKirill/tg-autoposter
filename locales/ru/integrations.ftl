@@ -73,6 +73,17 @@ integrations-sheets-status-published = Опубликован
 integrations-menu-import = 📥 Импорт
 integrations-import-notion = Notion
 integrations-import-archive = Архив Telegram
+integrations-archive-instructions = Telegram Desktop → чат со старым ботом → «⋮» → «Экспорт истории чата» → формат JSON, без медиа. Пришлите сюда файл result.json (до 20 МБ).
+integrations-archive-scanning = ⏳ Читаю архив…
+integrations-archive-empty = В архиве нет текстовых сообщений.
+integrations-archive-too-big = Файл больше 20 МБ. Экспортируйте без медиа или по частям.
+integrations-archive-not-json = Нужен файл result.json из экспорта.
+integrations-archive-invalid = Это не похоже на экспорт Telegram в JSON.
+integrations-archive-expired = Запрос устарел, пришлите файл снова.
+integrations-archive-choose-sender = Чьи сообщения импортировать? Обычно это старый бот.
+integrations-archive-progress = ⏳ Обработано { $done } из { $total }…
+integrations-archive-done = ✅ Импорт завершён: заметок { $imported } (/note{ $first } – /note{ $last }), дубликатов { $duplicates }, без текста { $empty }, служебных { $service }, без медиа { $missingMedia }, требуют правки { $issues }.
+integrations-archive-no-media-prefix = [без медиа]{ " " }
 integrations-notion-instructions = 1. Откройте notion.so/my-integrations → «New integration» (Internal).
   2. Скопируйте «Internal Integration Secret» и пришлите сюда — я сразу удалю сообщение.
   3. На странице Notion: «…» → «Connections» → добавьте интеграцию.

@@ -398,6 +398,8 @@ export async function startWebhookServer(
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
       pendingInput,
+      publicBaseUrl: config.publicBaseUrl,
+      mediaDir: config.mediaDir,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();

@@ -145,6 +145,8 @@ export interface PostsApi {
   readonly messageLink: typeof messageLink;
   /** Plain texts of the newest published posts in a channel, for AI style examples. */
   readonly listRecentPublishedTexts: PostQueryService["listRecentPublishedTexts"];
+  /** Original message ids already imported from one external chat. */
+  readonly findImportedOriginalIds: PostQueryService["findImportedOriginalIds"];
   /** Creates a draft in a chosen channel from machine-generated content. */
   readonly createDraftFromContent: DraftService["createDraftFromContent"];
   /** Telegram limits of content (templates re-check after adding a signature). */
@@ -562,6 +564,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       getPostContent: queries.getPostContent,
       messageLink,
       listRecentPublishedTexts: queries.listRecentPublishedTexts,
+      findImportedOriginalIds: queries.findImportedOriginalIds,
       createDraftFromContent: drafts.createDraftFromContent,
       validateContent: validate,
       buildContentFromMessage: buildFromMessage,

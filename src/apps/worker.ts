@@ -385,6 +385,8 @@ export async function startWorker(
       llmDailyLimit: config.llmDailyLimit,
       defaultTimezone: config.defaultTimezone,
       pendingInput,
+      publicBaseUrl: config.publicBaseUrl,
+      mediaDir: config.mediaDir,
       ...(options.clock ? { clock: options.clock } : {}),
     });
     aiShortenerRef.current = integrations.aiAssistant.asShortener();

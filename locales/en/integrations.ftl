@@ -73,6 +73,17 @@ integrations-sheets-status-published = Published
 integrations-menu-import = 📥 Import
 integrations-import-notion = Notion
 integrations-import-archive = Telegram archive
+integrations-archive-instructions = Telegram Desktop → chat with the old bot → “⋮” → “Export chat history” → JSON format, no media. Send the result.json file here (up to 20 MB).
+integrations-archive-scanning = ⏳ Reading the archive…
+integrations-archive-empty = The archive has no text messages.
+integrations-archive-too-big = The file is larger than 20 MB. Export without media or in parts.
+integrations-archive-not-json = Send the result.json file from the export.
+integrations-archive-invalid = This does not look like a Telegram JSON export.
+integrations-archive-expired = The request expired; send the file again.
+integrations-archive-choose-sender = Whose messages to import? Usually the old bot.
+integrations-archive-progress = ⏳ Processed { $done } of { $total }…
+integrations-archive-done = ✅ Import finished: { $imported } notes (/note{ $first } – /note{ $last }), { $duplicates } duplicates, { $empty } without text, { $service } service, { $missingMedia } without media, { $issues } need fixes.
+integrations-archive-no-media-prefix = [no media]{ " " }
 integrations-notion-instructions = 1. Open notion.so/my-integrations → “New integration” (Internal).
   2. Copy the “Internal Integration Secret” and send it here — I will delete the message at once.
   3. On the Notion page: “…” → “Connections” → add the integration.

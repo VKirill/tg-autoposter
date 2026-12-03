@@ -4,7 +4,9 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 
 import type { BotContext } from "../../../infrastructure/telegram/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
+import type { ArchiveImportService } from "../services/archive-import-service.js";
 import type { NotionImportService } from "../services/notion-import-service.js";
+import { ARCHIVE_CONVERSATION } from "./archive-conversation.js";
 import {
   NOTION_PAGE_CONVERSATION,
   NOTION_TOKEN_CONVERSATION,
@@ -38,6 +40,7 @@ async function editOrReply(ctx: BotContext, text: string, markup: InlineKeyboard
 
 export interface ImportMenuDeps {
   readonly notion: NotionImportService;
+  readonly archive: ArchiveImportService;
   readonly channels: Pick<ChannelsApi, "hasAnyPermission">;
 }
 
@@ -76,15 +79,50 @@ export function registerImportMenu(composer: Composer<BotContext>, deps: ImportM
       await open(ctx);
       return;
     }
-    if (arg === "a") {
+    if (arg === "cx") {
+      await ctx.answerCallbackQuery({ text: ctx.t("common-cancelled") });
+      return;
+    }
+
+    const senderMatch = /^s\.([0-4])$/.exec(arg);
+    if (senderMatch) {
+      const actorTenant = ctx.from ? { ...tenant, actorTelegramId: ctx.from.id } : tenant;
+      const scan = await deps.archive.getOpenScan(actorTenant);
+      if (!scan) {
+        await ctx.answerCallbackQuery({
+          text: ctx.t("integrations-archive-expired"),
+          show_alert: true,
+        });
+        return;
+      }
+      const result = await deps.archive.chooseSender(
+        actorTenant,
+        scan.requestId,
+        Number(senderMatch[1]),
+      );
+      if (!result.ok) {
+        await ctx.answerCallbackQuery({
+          text: ctx.t(result.error.messageKey, result.error.params as never),
+          show_alert: true,
+        });
+        return;
+      }
       await ctx.answerCallbackQuery();
       return;
     }
+
     if (!(await canCreate(ctx))) {
       await ctx.answerCallbackQuery({ text: ctx.t("common-error-forbidden"), show_alert: true });
       return;
     }
 
+    if (arg === "a") {
+      const data = conversationArg(ctx);
+      if (!data) return;
+      await ctx.answerCallbackQuery();
+      await ctx.conversation.enter(ARCHIVE_CONVERSATION, data);
+      return;
+    }
     if (arg === "n") {
       const data = conversationArg(ctx);
       if (!data) return;

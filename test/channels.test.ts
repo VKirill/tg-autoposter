@@ -222,8 +222,34 @@ describe("connecting chats", () => {
 
     await pressButton(env, bot, OWNER, `ch|${row.number}|card`);
     const card = botTexts(env, bot, OWNER).at(-1) ?? "";
-    expect(card).toContain(`✓ ${en("channels-action-publish")}`);
-    expect(card).toContain(`✗ ${en("channels-action-welcome")}`);
+    expect(card).toContain(`<b>News</b>`);
+    expect(card).toContain(`✅ ${en("channels-action-publish")}`);
+    expect(card).toContain(en("channels-card-rights-optional"));
+    expect(card).toContain(
+      `▫️ ${en("channels-card-right-missing", { action: en("channels-action-welcome") })}`,
+    );
+    const cardCall = fake.calls({ method: "editMessageText", botId: bot.id }).at(-1);
+    expect(cardCall?.params.parse_mode).toBe("HTML");
+  });
+
+  it("escapes the chat title in the HTML channel card and shows missing posting rights", async () => {
+    const chatId = newChatId();
+    await connectTestChannel(env, bot, {
+      chatId,
+      kind: "channel",
+      title: "A<b> & C",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+    const row = await channelRow(chatId);
+    setBotMember(env, bot, chatId, "administrator", ["can_post_messages"]);
+    await pressButton(env, bot, OWNER, `ch|${row.number}|rf`);
+    await pressButton(env, bot, OWNER, `ch|${row.number}|card`);
+    const card = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(card).toContain("<b>A&lt;b&gt; &amp; C</b>");
+    expect(card).toContain(
+      `⚠️ ${en("channels-card-right-missing", { action: en("channels-action-pin") })}`,
+    );
   });
 
   it("sends one connected message when chat_shared follows my_chat_member", async () => {

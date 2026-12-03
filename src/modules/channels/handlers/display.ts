@@ -23,15 +23,22 @@ export function formatDateTime(date: Date, locale: string, timeZone: string): st
   }).format(date);
 }
 
+/** Escapes user text (chat titles, names) for Telegram HTML messages. */
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** Edits the menu message in place; a button press without a message gets a new one. */
 export async function showMenu(
   ctx: BotContext,
   text: string,
   reply_markup: InlineKeyboardMarkup,
+  options: { readonly html?: boolean } = {},
 ): Promise<void> {
+  const format = options.html ? { parse_mode: "HTML" as const } : {};
   if (ctx.callbackQuery?.message) {
     try {
-      await ctx.editMessageText(text, { reply_markup });
+      await ctx.editMessageText(text, { reply_markup, ...format });
       return;
     } catch (error) {
       if (error instanceof GrammyError && /message is not modified/i.test(error.description)) {
@@ -40,5 +47,5 @@ export async function showMenu(
       throw error;
     }
   }
-  await ctx.reply(text, { reply_markup });
+  await ctx.reply(text, { reply_markup, ...format });
 }

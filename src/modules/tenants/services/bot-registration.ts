@@ -98,3 +98,30 @@ export async function applyBotCommands(
     "bot commands set",
   );
 }
+
+/**
+ * Sets the admin command list (with /admin) for one instance admin's private chat.
+ * At startup Telegram rejects this scope with "chat not found" until the admin has
+ * written to the bot, so it is applied again when the admin sends /start.
+ * Returns whether Telegram accepted it; never throws.
+ */
+export async function applyAdminCommands(
+  api: Api,
+  i18n: I18n,
+  logger: Logger,
+  admin: { readonly chatId: number; readonly locale: Locale },
+): Promise<boolean> {
+  const commands = [...BOT_COMMANDS, ...ADMIN_COMMANDS].map((spec) => ({
+    command: spec.command,
+    description: i18n.t(admin.locale, spec.descriptionKey),
+  }));
+  const scope = { type: "chat" as const, chat_id: admin.chatId };
+  try {
+    await api.setMyCommands(commands, { scope });
+    logger.info({ scope, locale: admin.locale }, "[FIX] admin commands applied");
+    return true;
+  } catch (error) {
+    logger.warn({ scope, telegram: describeTelegramError(error) }, "[FIX] admin commands not set");
+    return false;
+  }
+}

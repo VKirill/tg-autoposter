@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Api } from "grammy";
 import type { BotFullInfo } from "grammy/types";
 
 import type { SecretBox } from "../../../infrastructure/crypto/index.js";
@@ -20,7 +21,12 @@ import { telegramUserRepository } from "../repositories/telegram-user-repository
 import { tenantRepository } from "../repositories/tenant-repository.js";
 import { INSTANCE_SETTING_KEYS, type BotRow } from "../schema.js";
 import { invalidateWebhookSecretCache } from "./bot-credentials.js";
-import { applyBotCommands, registerUpdates, type UpdatesTarget } from "./bot-registration.js";
+import {
+  applyAdminCommands,
+  applyBotCommands,
+  registerUpdates,
+  type UpdatesTarget,
+} from "./bot-registration.js";
 import { toBotView, type BotView } from "./bot-service.js";
 
 export type PrimaryAccess = "admin" | "claimed_now" | "onboarding" | "private";
@@ -35,6 +41,11 @@ export interface InstanceService {
   listInstanceAdminIds(): Promise<readonly number[]>;
   getPrimaryBot(): Promise<BotView | null>;
   getInstanceTenantId(): Promise<string | null>;
+  /**
+   * Sets the /admin command menu in an instance admin's private chat with the primary bot.
+   * Does nothing for other users; never throws.
+   */
+  refreshAdminCommands(api: Api, userId: number): Promise<void>;
 }
 
 export interface InstanceServiceDeps {
@@ -154,15 +165,16 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
     return Object.freeze([...ids]);
   }
 
-  /** The command-menu language of every admin: the /lang choice, else Telegram's language. */
+  /** The command-menu language of one admin: the /lang choice, else Telegram's language. */
+  async function adminCommandLocale(telegramUserId: number): Promise<Locale> {
+    const row = await telegramUserRepository.findById(db, telegramUserId);
+    return isLocale(row?.language) ? row.language : i18n.negotiate(row?.languageCode ?? undefined);
+  }
+
   async function adminCommandChats(): Promise<readonly { chatId: number; locale: Locale }[]> {
     const chats: { chatId: number; locale: Locale }[] = [];
     for (const telegramUserId of await listAdminIds()) {
-      const row = await telegramUserRepository.findById(db, telegramUserId);
-      const locale = isLocale(row?.language)
-        ? row.language
-        : i18n.negotiate(row?.languageCode ?? undefined);
-      chats.push({ chatId: telegramUserId, locale });
+      chats.push({ chatId: telegramUserId, locale: await adminCommandLocale(telegramUserId) });
     }
     return chats;
   }
@@ -353,5 +365,18 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
     },
 
     getInstanceTenantId: instanceTenantId,
+
+    async refreshAdminCommands(api, userId) {
+      try {
+        if (!(await listAdminIds()).includes(userId)) return;
+        const locale = await adminCommandLocale(userId);
+        await applyAdminCommands(api, i18n, log.child({ telegramUserId: userId }), {
+          chatId: userId,
+          locale,
+        });
+      } catch (error) {
+        log.warn({ telegramUserId: userId, err: error }, "[FIX] admin commands refresh failed");
+      }
+    },
   };
 }

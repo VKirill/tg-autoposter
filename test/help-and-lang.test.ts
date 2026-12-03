@@ -79,6 +79,7 @@ async function world(
   options: {
     readonly helpLinks?: boolean;
     readonly adminIds?: readonly number[];
+    readonly hostedMode?: boolean;
   } = {},
 ): Promise<World> {
   const apiFactory = createApiFactory({
@@ -96,7 +97,7 @@ async function world(
   const tenants = createTenantsModule({
     db,
     config: {
-      hostedMode: true,
+      hostedMode: options.hostedMode ?? true,
       updates: { mode: "webhook", publicBaseUrl: "https://tg.test" },
       botToken: primary.token,
       adminTelegramIds: options.adminIds ?? [ADMIN.id],
@@ -292,6 +293,67 @@ describe("command menus", () => {
     });
     await world();
     expect(fake.calls({ method: "setMyCommands", botId: primary.id })).toHaveLength(3);
+  });
+
+  it("gives an admin the /admin menu when they send /start to the primary bot", async () => {
+    // At startup Telegram answers "chat not found" for an admin who never wrote to the bot,
+    // so the admin chat scope must be set again once that admin opens the chat.
+    const w = await world();
+    const primaryBot = w.harness(primary, w.primaryView);
+    fake.clearCalls();
+
+    await primaryBot.send(updateText(STRANGER, "/start"));
+    await primaryBot.send(updateText(ADMIN, "/start"));
+
+    const scoped = fake
+      .calls({ method: "setMyCommands", botId: primary.id })
+      .filter((call) => (call.params.scope as { type?: string }).type === "chat");
+    expect(scoped).toHaveLength(1);
+    expect((scoped[0]?.params.scope as { chat_id?: number }).chat_id).toBe(ADMIN.id);
+    expect(commandList(scoped[0])).toEqual([
+      ...BOT_COMMANDS.map((spec) => ({
+        command: spec.command,
+        description: i18n.t("en", spec.descriptionKey),
+      })),
+      { command: "admin", description: i18n.t("en", "tenants-cmd-admin") },
+    ]);
+  });
+
+  it("gives a self-hosted owner the /admin menu right after claiming the bot", async () => {
+    const w = await world({ hostedMode: false, adminIds: [] });
+    const primaryBot = w.harness(primary, w.primaryView);
+    fake.clearCalls();
+
+    await primaryBot.send(updateText(OWNER, "/start"));
+
+    expect(messages(primary, OWNER).map((call) => call.params.text)).toContain(
+      i18n.t("en", "tenants-owner-claimed"),
+    );
+    const scoped = fake
+      .calls({ method: "setMyCommands", botId: primary.id })
+      .filter((call) => (call.params.scope as { type?: string }).type === "chat");
+    expect(scoped).toHaveLength(1);
+    expect((scoped[0]?.params.scope as { chat_id?: number }).chat_id).toBe(OWNER.id);
+    expect(commandList(scoped[0]).map((command) => command.command)).toContain("admin");
+  });
+
+  it("still opens the main menu when Telegram rejects the admin command menu", async () => {
+    const w = await world();
+    const primaryBot = w.harness(primary, w.primaryView);
+    fake.clearCalls();
+    fake.injectError({
+      method: "setMyCommands",
+      botId: primary.id,
+      errorCode: 400,
+      description: "Bad Request: chat not found",
+    });
+
+    await primaryBot.send(updateText(ADMIN, "/start"));
+
+    expect(fake.calls({ method: "setMyCommands", botId: primary.id })).toHaveLength(1);
+    expect(lastMessage(primary, ADMIN)?.params.text).toBe(
+      i18n.t("en", "tenants-menu-title", { username: w.primaryView.username }),
+    );
   });
 
   it("sets no admin chat scopes on tenant bots", async () => {

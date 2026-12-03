@@ -59,8 +59,10 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
     ctx.log.debug({ telegramUserId: ctx.from.id, access }, "primary access resolved");
     switch (access) {
       case "admin":
+        await instance.refreshAdminCommands(ctx.api, ctx.from.id);
         return next();
       case "claimed_now":
+        await instance.refreshAdminCommands(ctx.api, ctx.from.id);
         await ctx.reply(ctx.t("tenants-owner-claimed"));
         return next();
       case "onboarding":

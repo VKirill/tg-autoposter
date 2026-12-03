@@ -17,6 +17,7 @@ export const OPTIONAL_KEYS = [
   "ENCRYPTION_KEY_PREVIOUS",
   "BOT_TOKEN",
   "ADMIN_TELEGRAM_IDS",
+  "ALERT_CHAT_ID",
   "LLM_API_KEY",
   "GOOGLE_SERVICE_ACCOUNT_JSON",
   "TELEGRAM_API_ID",
@@ -149,6 +150,14 @@ const envSchema = z.object({
       })
       .optional(),
   ),
+  ALERT_CHAT_ID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^-?\d{1,16}$/, "must be a numeric Telegram chat id")
+      .transform(Number)
+      .optional(),
+  ),
   HOSTED_MODE: z.preprocess(emptyToUndefined, z.enum(["true", "false"]).default("false")),
   UPDATES_MODE: z.preprocess(
     emptyToUndefined,
@@ -208,6 +217,8 @@ export interface AppConfig {
   readonly botToken: string | undefined;
   /** Instance admins; the first one owns the instance tenant. */
   readonly adminTelegramIds: readonly number[];
+  /** Telegram chat that receives instance alerts; unset means every instance admin. */
+  readonly alertChatId: number | undefined;
   /** The owner's public instance: anyone may connect a bot; claiming is disabled. */
   readonly hostedMode: boolean;
   /** Resolved from `UPDATES_MODE` (`auto` → webhook when `PUBLIC_BASE_URL` is set). */
@@ -332,6 +343,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     mtprotoEnabled: Boolean(env.TELEGRAM_API_ID && env.TELEGRAM_API_HASH && env.MTPROTO_SESSION),
     botToken: env.BOT_TOKEN,
     adminTelegramIds: Object.freeze(adminTelegramIds),
+    alertChatId: env.ALERT_CHAT_ID,
     hostedMode,
     updatesMode,
     sourceCodeUrl: env.SOURCE_CODE_URL,

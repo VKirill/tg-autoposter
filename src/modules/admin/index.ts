@@ -25,15 +25,36 @@ import type { TenantsModule } from "../tenants/index.js";
 import { createAnnouncementComposer } from "./handlers/announcement.js";
 import { createAdminMenuComposer } from "./handlers/admin-menu.js";
 import { createAnnouncementJob } from "./jobs/announcement-job.js";
+import { createMonitoringJobs } from "./jobs/monitoring-jobs.js";
 import { createAnnouncementRepository } from "./repositories/announcement-repository.js";
 import { createAdminBotsService } from "./services/admin-bots-service.js";
 import { createAdminStatsService } from "./services/admin-stats-service.js";
+import { createAlertService } from "./services/alert-service.js";
 import { createAnnouncementService } from "./services/announcement-service.js";
+import { createFailureAggregator } from "./services/failure-aggregator.js";
+import { createHeartbeatWatcher } from "./services/heartbeat-watcher.js";
 
 export type { AdminBotRow } from "../tenants/index.js";
 export type { InstanceStats } from "./services/admin-stats-service.js";
 export type { AnnouncementJobData } from "./services/announcement-service.js";
 export { ANNOUNCEMENT_SEND_JOB } from "./jobs/announcement-job.js";
+export {
+  classifyFailure,
+  evaluateBacklog,
+  evaluateHeartbeat,
+  type BacklogState,
+  type HeartbeatState,
+} from "./models/alert-rules.js";
+export type { AlertInput, AlertKind, AlertService } from "./services/alert-service.js";
+export { createAlertService } from "./services/alert-service.js";
+export {
+  createFailureAggregator,
+  type FailureAggregate,
+  type FailureAggregator,
+} from "./services/failure-aggregator.js";
+export { createHeartbeatWatcher, type HeartbeatWatcher } from "./services/heartbeat-watcher.js";
+export { createWebhookHealthAlertHandler } from "./services/webhook-health-alerts.js";
+export { ALERT_DIGEST_JOB, ALERT_FLUSH_JOB, QUEUE_WATCH_JOB } from "./jobs/monitoring-jobs.js";
 
 export interface AdminModuleDeps {
   readonly db: Database;
@@ -56,6 +77,9 @@ export interface AdminModule {
     readonly stats: ReturnType<typeof createAdminStatsService>;
     readonly bots: ReturnType<typeof createAdminBotsService>;
     readonly announcements: ReturnType<typeof createAnnouncementService>;
+    readonly alerts: ReturnType<typeof createAlertService>;
+    readonly failures: ReturnType<typeof createFailureAggregator>;
+    readonly heartbeatWatcher: ReturnType<typeof createHeartbeatWatcher>;
   };
   readonly composer: Composer<BotContext>;
   readonly jobs: readonly JobRegistration[];
@@ -89,6 +113,35 @@ export function createAdminModule(deps: AdminModuleDeps): AdminModule {
     notificationsQueue: deps.queues.notifications,
     logger,
   });
+  const alerts = createAlertService({
+    redis: deps.redis,
+    logger,
+    config: deps.config,
+    i18n: deps.i18n,
+    tenants: deps.tenants,
+    registry: deps.registry,
+    rateLimiter: deps.rateLimiter,
+    clock,
+  });
+  const failures = createFailureAggregator({ redis: deps.redis, logger });
+  const heartbeatWatcher = createHeartbeatWatcher({
+    redis: deps.redis,
+    alerts,
+    logger,
+    clock,
+  });
+  const monitoring = createMonitoringJobs({
+    alerts,
+    failures,
+    stats,
+    posts: deps.posts,
+    queues: deps.queues,
+    redis: deps.redis,
+    config: deps.config,
+    i18n: deps.i18n,
+    logger,
+    clock,
+  });
   const job = createAnnouncementJob({
     repo,
     tenants: deps.tenants,
@@ -119,10 +172,10 @@ export function createAdminModule(deps: AdminModuleDeps): AdminModule {
   );
 
   return {
-    services: { stats, bots, announcements },
+    services: { stats, bots, announcements, alerts, failures, heartbeatWatcher },
     composer,
-    jobs: [job],
-    schedulers: [],
+    jobs: [job, ...monitoring.jobs],
+    schedulers: monitoring.schedulers,
     menuSections: [
       {
         id: "admin",

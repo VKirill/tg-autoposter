@@ -23,7 +23,7 @@ import { createDeepSeekClient } from "../infrastructure/llm/index.js";
 import type { Logger } from "../infrastructure/logger/index.js";
 import type { MtprotoViews } from "../infrastructure/mtproto/index.js";
 import { mediaFileLimits, type MediaFileLimits } from "../infrastructure/media/index.js";
-import type { Clock } from "../shared/index.js";
+import { systemClock, type Clock } from "../shared/index.js";
 import {
   QUEUE_NAMES,
   closeRedis,
@@ -31,6 +31,7 @@ import {
   createQueue,
   createRedisConnection,
   pingRedis,
+  readWorkerHeartbeat,
 } from "../infrastructure/queue/index.js";
 import {
   createApiFactory,
@@ -52,7 +53,7 @@ import {
   type UpdatesTarget,
 } from "../modules/tenants/index.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
-import { createAdminModule } from "../modules/admin/index.js";
+import { createAdminModule, type AdminModule } from "../modules/admin/index.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
 import {
@@ -84,6 +85,7 @@ export interface WebhookServerApp {
   readonly tenants: TenantsModule;
   readonly registry: BotRegistry;
   readonly audience: AudienceModule;
+  readonly admin: AdminModule;
 }
 
 export interface StartOptions {
@@ -474,14 +476,38 @@ export async function startWebhookServer(
     const primary = await tenants.instance.ensurePrimaryBot();
     if (primary) await tenants.instance.syncAdmins();
 
+    const heartbeatTimer = setInterval(() => {
+      void admin.services.heartbeatWatcher.check();
+    }, 60_000);
+    heartbeatTimer.unref();
+    lifecycle.register("heartbeat-watcher", () => {
+      clearInterval(heartbeatTimer);
+      return Promise.resolve();
+    });
+
+    const clock = options.clock ?? systemClock;
+    const readinessChecks = [
+      { name: "postgres", check: (timeoutMs: number) => database.ping(timeoutMs) },
+      { name: "redis", check: (timeoutMs: number) => pingRedis(redis, timeoutMs) },
+      ...(config.nodeEnv === "production"
+        ? [
+            {
+              name: "worker",
+              check: async () => {
+                const heartbeat = await readWorkerHeartbeat(redis);
+                if (!heartbeat || clock.nowMs() - heartbeat.at.getTime() > 90_000) {
+                  throw new Error("worker heartbeat missing");
+                }
+              },
+            },
+          ]
+        : []),
+    ];
     const server = createHttpServer({
       logger,
       version: config.appVersion,
       exposeErrorDetails: config.nodeEnv === "development",
-      readinessChecks: [
-        { name: "postgres", check: (timeoutMs) => database.ping(timeoutMs) },
-        { name: "redis", check: (timeoutMs) => pingRedis(redis, timeoutMs) },
-      ],
+      readinessChecks,
     });
     lifecycle.register("http", () => server.close());
     await registerRateLimit(server, { redis });
@@ -513,7 +539,7 @@ export async function startWebhookServer(
     }
     logger.info({ mode: updates.mode, activeBots }, "bots ready");
 
-    return { server, lifecycle, address, tenants, registry, audience };
+    return { server, lifecycle, address, tenants, registry, audience, admin };
   } catch (error) {
     logger.error({ err: error }, "webhook server failed to start");
     await lifecycle.shutdown("startup failed", 1);

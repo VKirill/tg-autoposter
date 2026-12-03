@@ -60,3 +60,18 @@ admin-ann-done = ✅ Announcement sent. Delivered { $sent }, blocked { $blocked 
 admin-ann-cancelled = Sending stopped. Delivered { $sent } of { $total }.
 admin-ann-expired = The wait timed out. Start again.
 admin-ann-no-recipients = There are no recipients.
+alert-job_failed = 🔴 Jobs failing: { $queue } / { $jobName }, { $count } in 5 min. Reason: { $reason }. Samples: { $sampleJobIds }
+alert-queue_backlog = 🟠 Queue { $queue }: { $waiting } jobs waiting for over 10 minutes.
+alert-queue_backlog_resolved = 🟢 Queue { $queue } recovered, { $waiting } waiting.
+alert-publish_lag = 🟠 Publishing is late: { $count } posts, the oldest by { $lagMinutes } min.
+alert-primary_bot_webhook_error = 🔴 Primary bot @{ $username }: webhook error: { $error }
+alert-primary_bot_revoked = 🔴 The primary bot @{ $username } token was revoked. Update BOT_TOKEN.
+alert-tenant_bots_problems = 🟠 Bots with webhook errors: { $webhookErrors }, revoked tokens: { $revoked }. For example: { $usernames }
+alert-worker_heartbeat_missing = 🔴 The worker has been silent for over { $minutes } min. Posts are not being published.
+alert-worker_heartbeat_restored = 🟢 The worker is back, version { $version }.
+alert-daily_digest =
+    ☀️ Daily summary
+    { $stats }
+    Alerts in 24 h: { $alertsTotal }
+    { $alertLines }
+alert-digest-quiet = No alerts ✅

@@ -36,6 +36,14 @@ export {
 export { deferJob } from "./defer-job.js";
 export { withBotGuard } from "./bot-guard.js";
 export {
+  readWorkerHeartbeat,
+  startHeartbeat,
+  WORKER_HEARTBEAT_KEY,
+  type HeartbeatHandle,
+  type StartHeartbeatOptions,
+  type WorkerHeartbeat,
+} from "./heartbeat.js";
+export {
   createDispatchingProcessor,
   type JobRegistration,
   type SchedulerRegistration,

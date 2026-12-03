@@ -38,7 +38,11 @@ import {
 } from "./services/instance-queries.js";
 import { createOnboardingService } from "./services/onboarding-service.js";
 import { createOwnerNotifier, type OwnerNotifier } from "./services/owner-notifier.js";
-import { createWebhookHealthJob, webhookHealthScheduler } from "./jobs/webhook-health-job.js";
+import {
+  createWebhookHealthJob,
+  webhookHealthScheduler,
+  type WebhookHealthSummary,
+} from "./jobs/webhook-health-job.js";
 import { telegramUserRepository } from "./repositories/telegram-user-repository.js";
 import { tenantCounterRepository } from "./repositories/tenant-counter-repository.js";
 import { tenantRepository } from "./repositories/tenant-repository.js";
@@ -91,6 +95,7 @@ export interface TenantsModuleDeps {
   readonly hooks?: BotLifecycleHooks;
   /** Lazy runtime control used by instance-admin disable/enable actions. */
   readonly runtime?: () => BotRuntimeControl | undefined;
+  readonly onWebhookHealthSummary?: (summary: WebhookHealthSummary) => Promise<void>;
   readonly logger: Logger;
   readonly clock?: Clock;
 }
@@ -182,6 +187,7 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     updates: config.updates,
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
+    ...(deps.onWebhookHealthSummary ? { onWebhookHealthSummary: deps.onWebhookHealthSummary } : {}),
   });
 
   deps.menuRegistry.add(TENANTS_MENU_SECTIONS);

@@ -41,6 +41,7 @@ describe("parseConfig", () => {
       "ENCRYPTION_KEY_PREVIOUS",
       "BOT_TOKEN",
       "ADMIN_TELEGRAM_IDS",
+      "ALERT_CHAT_ID",
       "LLM_API_KEY",
       "GOOGLE_SERVICE_ACCOUNT_JSON",
       "TELEGRAM_API_ID",
@@ -71,6 +72,7 @@ describe("parseConfig", () => {
       ENCRYPTION_KEY_PREVIOUS: "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
       BOT_TOKEN: BOT_TOKEN,
       ADMIN_TELEGRAM_IDS: "1",
+      ALERT_CHAT_ID: "-1001234567890",
       LLM_API_KEY: "llm-test-key",
       GOOGLE_SERVICE_ACCOUNT_JSON: Buffer.from(
         JSON.stringify({
@@ -405,5 +407,26 @@ describe("primary bot settings", () => {
 
   it("defaults SOURCE_CODE_URL to the public repository", () => {
     expect(parseConfig(validEnv).sourceCodeUrl).toBe("https://github.com/VKirill/tg-autoposter");
+  });
+});
+
+describe("ALERT_CHAT_ID", () => {
+  it("parses a numeric Telegram chat id as a number", () => {
+    const config = parseConfig({ ...validEnv, ALERT_CHAT_ID: "-1001234567890" });
+    expect(config.alertChatId).toBe(-1001234567890);
+  });
+
+  it("rejects a non-numeric value without echoing it", () => {
+    const error = captureError({ ...validEnv, ALERT_CHAT_ID: "abc" });
+    expect(error.issues).toEqual([
+      { key: "ALERT_CHAT_ID", reason: "must be a numeric Telegram chat id" },
+    ]);
+    expect(error.message).not.toContain("abc");
+  });
+
+  it("treats an empty value as unset and reports it as optional", () => {
+    const config = parseConfig({ ...validEnv, ALERT_CHAT_ID: "" });
+    expect(config.alertChatId).toBeUndefined();
+    expect(config.unsetOptionalKeys).toContain("ALERT_CHAT_ID");
   });
 });

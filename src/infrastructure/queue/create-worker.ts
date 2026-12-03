@@ -13,6 +13,8 @@ export interface CreateWorkerOptions<DataType, ResultType> {
   readonly logger: Logger;
   readonly concurrency?: number;
   readonly workerOptions?: Omit<WorkerOptions, "connection" | "concurrency" | "autorun">;
+  /** Called after the last retry or an unrecoverable failure; must not throw. */
+  readonly onPermanentFailure?: (job: Job, error: Error) => void;
 }
 
 /** What composition roots need from a running worker. */
@@ -70,11 +72,18 @@ export function createWorker<DataType, ResultType>(
   worker.on("failed", (job, error) => {
     const attempts = job?.opts.attempts ?? 1;
     const attemptsMade = job?.attemptsMade ?? attempts;
-    const fields = { ...jobFields(job), attempt: attemptsMade, attempts, err: error };
-    if (attemptsMade < attempts) {
+    const permanent = error.name === "UnrecoverableError" || attemptsMade >= attempts;
+    const fields = { ...jobFields(job), attempt: attemptsMade, attempts, errorName: error.name };
+    if (!permanent) {
       logger.warn(fields, "job failed, will retry");
-    } else {
-      logger.error(fields, "job failed permanently");
+      return;
+    }
+    logger.error(fields, "job failed permanently");
+    if (!job || !options.onPermanentFailure) return;
+    try {
+      options.onPermanentFailure(job, error);
+    } catch (hookError) {
+      logger.warn({ ...jobFields(job), err: hookError }, "permanent failure hook failed");
     }
   });
   worker.on("stalled", (jobId) => logger.warn({ jobId }, "job stalled"));

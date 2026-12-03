@@ -36,6 +36,7 @@ import {
   createSystemProcessor,
   createWorker,
   removeScheduler,
+  startHeartbeat,
   withBotGuard,
   upsertScheduler,
   type JobRegistration,
@@ -49,7 +50,12 @@ import {
   createMenuRegistry,
   createPendingInputStore,
 } from "../infrastructure/telegram/index.js";
-import { createAdminModule } from "../modules/admin/index.js";
+import {
+  classifyFailure,
+  createAdminModule,
+  createWebhookHealthAlertHandler,
+  type AdminModule,
+} from "../modules/admin/index.js";
 import { createAnalyticsModule } from "../modules/analytics/index.js";
 import { createAudienceModule, type AudienceNotifier } from "../modules/audience/index.js";
 import { createChannelsModule } from "../modules/channels/index.js";
@@ -66,7 +72,11 @@ import {
   disabledAiShortener,
   type AiShortener,
 } from "../modules/templates/index.js";
-import { createBotCredentialsProvider, createTenantsModule } from "../modules/tenants/index.js";
+import {
+  createBotCredentialsProvider,
+  createTenantsModule,
+  type WebhookHealthSummary,
+} from "../modules/tenants/index.js";
 import { createBotApiProvider } from "./bot-api-provider.js";
 import { createTenantDirectory } from "./tenant-directory.js";
 import { bootstrapProcess, isMainModule } from "./bootstrap.js";
@@ -76,6 +86,7 @@ import { loadI18n, updatesTargetOf } from "./webhook-server.js";
 export interface WorkerApp {
   readonly lifecycle: Lifecycle;
   readonly workers: readonly WorkerHandle[];
+  readonly admin: AdminModule;
 }
 
 export interface StartOptions {
@@ -160,6 +171,9 @@ export async function startWorker(
       logger,
     });
     const pendingInput = createPendingInputStore(queueRedis);
+    const webhookHealthSummaryHandler: {
+      current?: (summary: WebhookHealthSummary) => Promise<void>;
+    } = {};
     const tenants = createTenantsModule({
       db: database.db,
       config: {
@@ -177,6 +191,9 @@ export async function startWorker(
       i18n,
       pendingInput,
       menuRegistry: createMenuRegistry(),
+      onWebhookHealthSummary: async (summary) => {
+        await webhookHealthSummaryHandler.current?.(summary);
+      },
       logger,
       ...(options.clock ? { clock: options.clock } : {}),
     });
@@ -418,6 +435,7 @@ export async function startWorker(
       rateLimiter,
       ...(options.clock ? { clock: options.clock } : {}),
     });
+    webhookHealthSummaryHandler.current = createWebhookHealthAlertHandler(admin.services.alerts);
 
     const jobs: readonly JobRegistration[] = [
       ...tenants.jobs,
@@ -471,6 +489,23 @@ export async function startWorker(
     }
 
     const workers: WorkerHandle[] = [];
+    const permanentFailureHook =
+      (queue: QueueName) => (job: { id?: string; name: string }, error: Error) => {
+        const reason = classifyFailure(error);
+        if (reason === "bot_unavailable") return;
+        void admin.services.failures
+          .record({ queue, jobName: job.name, reason, jobId: job.id ?? "?" })
+          .catch((recordError: unknown) => {
+            logger.warn(
+              { queue, jobName: job.name, err: recordError },
+              "failure aggregation failed",
+            );
+          });
+      };
+    // Registered before worker hooks: shutdown closes workers first, then stops the heartbeat.
+    let stopHeartbeat: () => Promise<void> = () => Promise.resolve();
+    lifecycle.register("heartbeat", () => stopHeartbeat());
+
     for (const name of new Set(jobs.map((job) => job.queue))) {
       const worker = createWorker({
         queue: name,
@@ -478,6 +513,7 @@ export async function startWorker(
         connection,
         logger,
         concurrency: SERIAL_QUEUES.has(name) ? 1 : (CONCURRENCY[name] ?? 5),
+        onPermanentFailure: permanentFailureHook(name),
       });
       lifecycle.register(`worker:${name}`, () => worker.close());
       workers.push(worker);
@@ -489,12 +525,19 @@ export async function startWorker(
       connection,
       logger,
       concurrency: 1,
+      onPermanentFailure: permanentFailureHook(QUEUE_NAMES.system),
     });
     lifecycle.register("worker:system", () => system.close());
     workers.push(system);
 
     await Promise.all(workers.map((worker) => worker.waitUntilReady()));
-    return { lifecycle, workers };
+    const heartbeat = startHeartbeat({
+      redis: queueRedis,
+      logger,
+      version: config.appVersion,
+    });
+    stopHeartbeat = heartbeat.stop;
+    return { lifecycle, workers, admin };
   } catch (error) {
     logger.error({ err: error }, "worker failed to start");
     await lifecycle.shutdown("startup failed", 1);

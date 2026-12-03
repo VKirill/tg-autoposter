@@ -29,6 +29,8 @@ export interface InstanceService {
   claimOwnership(userId: number): Promise<"claimed" | "already_owner" | "denied">;
   resolvePrimaryAccess(userId: number): Promise<PrimaryAccess>;
   isInstanceAdmin(userId: number): Promise<boolean>;
+  /** Configured instance admins plus the claimed self-hosted owner, when present. */
+  listInstanceAdminIds(): Promise<readonly number[]>;
   getPrimaryBot(): Promise<BotView | null>;
   getInstanceTenantId(): Promise<string | null>;
 }
@@ -307,6 +309,13 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
         userId,
       });
       return decision === "admin";
+    },
+
+    async listInstanceAdminIds() {
+      const ids = new Set(adminIds);
+      const claimed = config.hostedMode ? null : await claimedOwnerId();
+      if (claimed !== null) ids.add(claimed);
+      return Object.freeze([...ids]);
     },
 
     async getPrimaryBot() {

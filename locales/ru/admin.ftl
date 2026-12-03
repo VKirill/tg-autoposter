@@ -60,3 +60,18 @@ admin-ann-done = ✅ Объявление отправлено. Доставле
 admin-ann-cancelled = Отправка остановлена. Доставлено { $sent } из { $total }.
 admin-ann-expired = Время ожидания вышло. Начните заново.
 admin-ann-no-recipients = Получателей нет.
+alert-job_failed = 🔴 Задачи падают: { $queue } / { $jobName }, { $count } за 5 мин. Причина: { $reason }. Примеры: { $sampleJobIds }
+alert-queue_backlog = 🟠 Очередь { $queue }: { $waiting } задач ждут дольше 10 минут.
+alert-queue_backlog_resolved = 🟢 Очередь { $queue } разобрана, в ожидании { $waiting }.
+alert-publish_lag = 🟠 Публикации опаздывают: { $count } постов, самое старое на { $lagMinutes } мин.
+alert-primary_bot_webhook_error = 🔴 Основной бот @{ $username }: ошибка вебхука: { $error }
+alert-primary_bot_revoked = 🔴 Токен основного бота @{ $username } отозван. Обновите BOT_TOKEN.
+alert-tenant_bots_problems = 🟠 Боты с ошибками вебхука: { $webhookErrors }, с отозванным токеном: { $revoked }. Например: { $usernames }
+alert-worker_heartbeat_missing = 🔴 Воркер не отвечает больше { $minutes } мин. Посты не публикуются.
+alert-worker_heartbeat_restored = 🟢 Воркер снова работает, версия { $version }.
+alert-daily_digest =
+    ☀️ Сводка за сутки
+    { $stats }
+    Алерты за 24 ч: { $alertsTotal }
+    { $alertLines }
+alert-digest-quiet = Алертов не было ✅

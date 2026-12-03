@@ -29,14 +29,25 @@ export const webhookHealthScheduler: SchedulerRegistration = {
   jobName: WEBHOOK_HEALTH_JOB,
 };
 
+export interface WebhookHealthProblem {
+  readonly botId: string;
+  readonly username: string;
+  readonly isPrimary: boolean;
+  readonly kind: "revoked" | "webhook_error";
+  readonly lastErrorMessage: string | null;
+}
+
 export interface WebhookHealthSummary {
-  checked: number;
-  revoked: number;
-  escalated: number;
-  cleared: number;
+  readonly checked: number;
+  readonly problems: readonly WebhookHealthProblem[];
 }
 
 type Outcome = "ok" | "revoked" | "escalated" | "cleared";
+
+interface CheckResult {
+  readonly outcome: Outcome;
+  readonly problem?: WebhookHealthProblem;
+}
 
 export interface WebhookHealthDeps {
   readonly bots: BotService;
@@ -45,6 +56,8 @@ export interface WebhookHealthDeps {
   readonly updates: UpdatesTarget;
   readonly logger: Logger;
   readonly clock?: Clock;
+  /** Instance monitoring hook; runs once after every health check. */
+  readonly onWebhookHealthSummary?: (summary: WebhookHealthSummary) => Promise<void>;
 }
 
 /** Hourly check of every running bot: revoked tokens, failing or stolen webhooks. */
@@ -56,10 +69,26 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
   const clock = deps.clock ?? systemClock;
   const log = deps.logger.child({ component: "webhook-health" });
 
-  async function revokedPath(bot: BotView): Promise<Outcome> {
+  function problemOf(
+    bot: BotView,
+    kind: WebhookHealthProblem["kind"],
+    lastErrorMessage: string | null,
+  ): WebhookHealthProblem {
+    return {
+      botId: bot.id,
+      username: bot.username,
+      isPrimary: bot.kind === "primary",
+      kind,
+      lastErrorMessage,
+    };
+  }
+
+  async function revokedPath(bot: BotView, cause: unknown): Promise<CheckResult> {
+    const description = describeTelegramError(cause).description ?? null;
+    const problem = problemOf(bot, "revoked", description);
     if (bot.kind === "primary") {
       log.error({ botId: bot.id }, "primary bot token revoked");
-      return "ok";
+      return { outcome: "revoked", problem };
     }
     if (bot.kind === "managed") {
       for (const mode of ["fetch", "replace"] as const) {
@@ -73,7 +102,7 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
             await notifier.notifyOwner(bot.tenantId, "tenants-notify-managed-refreshed", {
               username: bot.username,
             });
-            return "ok";
+            return { outcome: "ok" };
           }
         } catch (error) {
           log.warn(
@@ -87,10 +116,10 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
     await notifier.notifyOwner(bot.tenantId, "tenants-notify-bot-revoked", {
       username: bot.username,
     });
-    return "revoked";
+    return { outcome: "revoked", problem };
   }
 
-  async function checkWebhook(bot: BotView, api: Api, publicBaseUrl: string): Promise<Outcome> {
+  async function checkWebhook(bot: BotView, api: Api, publicBaseUrl: string): Promise<CheckResult> {
     const info = await api.getWebhookInfo();
     const now = clock.now();
     const expectedUrlPrefix = `${publicBaseUrl.replace(/\/+$/, "")}/webhook/${bot.id}/`;
@@ -120,65 +149,77 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
     switch (decision.action) {
       case "record":
         await bots.applyHealth(bot.id, { lastError: decision.error ?? null, lastErrorAt: now });
-        return "ok";
+        return {
+          outcome: "ok",
+          problem: problemOf(bot, "webhook_error", decision.error ?? null),
+        };
       case "escalate":
         await bots.applyHealth(bot.id, { status: "error" });
         await notifier.notifyOwner(bot.tenantId, "tenants-notify-bot-error", {
           username: bot.username,
           error: decision.error ?? "",
         });
-        return "escalated";
+        return {
+          outcome: "escalated",
+          problem: problemOf(bot, "webhook_error", decision.error ?? null),
+        };
       case "clear":
         await bots.applyHealth(bot.id, { status: "active", lastError: null, lastErrorAt: null });
-        return "cleared";
-      case "url_mismatch":
+        return { outcome: "cleared" };
+      case "url_mismatch": {
         await bots.applyHealth(bot.id, {
           status: "error",
           lastError: "webhook_url_changed",
           lastErrorAt: now,
         });
+        const problem = problemOf(bot, "webhook_error", "webhook_url_changed");
         if (bot.status === "active") {
           await notifier.notifyOwner(bot.tenantId, "tenants-notify-webhook-url-changed", {
             username: bot.username,
           });
-          return "escalated";
+          return { outcome: "escalated", problem };
         }
-        return "ok";
+        return { outcome: "ok", problem };
+      }
       case "ok":
-        return "ok";
+        return { outcome: "ok" };
     }
   }
 
-  async function checkBot(botId: string): Promise<Outcome> {
+  async function checkBot(botId: string): Promise<CheckResult> {
     const bot = await bots.getBotSystem(botId);
-    if (!bot || (bot.status !== "active" && bot.status !== "error")) return "ok";
+    if (!bot || (bot.status !== "active" && bot.status !== "error")) return { outcome: "ok" };
     let api: Api;
     try {
       api = (await registry.require(botId)).api;
     } catch (error) {
-      if (error instanceof BotUnavailableError) return "ok";
+      if (error instanceof BotUnavailableError) return { outcome: "ok" };
       throw error;
     }
     try {
       if (updates.mode === "polling") {
         await api.getMe();
-        return "ok";
+        return { outcome: "ok" };
       }
       return await checkWebhook(bot, api, updates.publicBaseUrl);
     } catch (error) {
-      if (isTokenRejected(error)) return revokedPath(bot);
+      if (isTokenRejected(error)) return revokedPath(bot, error);
       throw error;
     }
   }
 
   async function run(): Promise<WebhookHealthSummary> {
-    const summary: WebhookHealthSummary = { checked: 0, revoked: 0, escalated: 0, cleared: 0 };
+    let checked = 0;
+    let revoked = 0;
+    let escalated = 0;
+    let cleared = 0;
+    const problems: WebhookHealthProblem[] = [];
     const ids = await bots.listActiveBotIds();
     for (let index = 0; index < ids.length; index += PARALLEL_BOTS) {
       const batch = ids.slice(index, index + PARALLEL_BOTS);
       const results = await Promise.allSettled(batch.map((id) => checkBot(id)));
       results.forEach((result, position) => {
-        summary.checked += 1;
+        checked += 1;
         if (result.status === "rejected") {
           log.warn(
             { botId: batch[position], telegram: describeTelegramError(result.reason) },
@@ -186,12 +227,24 @@ export function createWebhookHealthJob(deps: WebhookHealthDeps): {
           );
           return;
         }
-        if (result.value === "revoked") summary.revoked += 1;
-        if (result.value === "escalated") summary.escalated += 1;
-        if (result.value === "cleared") summary.cleared += 1;
+        if (result.value.outcome === "revoked") revoked += 1;
+        if (result.value.outcome === "escalated") escalated += 1;
+        if (result.value.outcome === "cleared") cleared += 1;
+        if (result.value.problem) problems.push(result.value.problem);
       });
     }
-    log.info({ ...summary }, "webhook health checked");
+    const summary: WebhookHealthSummary = { checked, problems: Object.freeze(problems) };
+    log.info(
+      { checked, revoked, escalated, cleared, problems: problems.length },
+      "webhook health checked",
+    );
+    if (deps.onWebhookHealthSummary) {
+      try {
+        await deps.onWebhookHealthSummary(summary);
+      } catch (error) {
+        log.warn({ err: error }, "webhook health summary hook failed");
+      }
+    }
     return summary;
   }
 

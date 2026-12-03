@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { Bot } from "grammy";
+import type { Update } from "grammy/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { BotRegistry } from "./bot-registry.js";
@@ -28,6 +29,9 @@ function memoryDedupe(): UpdateDedupe {
       seen.add(key);
       return true;
     },
+    async forget(botId, updateId) {
+      seen.delete(`${botId}:${updateId}`);
+    },
   };
 }
 
@@ -36,6 +40,7 @@ function setup(
     handler?: (ctx: BotContext) => Promise<void>;
     verify?: boolean;
     handleTimeoutMs?: number;
+    enqueue?: (botId: string, update: Update) => Promise<void>;
   } = {},
 ) {
   const { logger, lines } = captureLogger();
@@ -61,6 +66,7 @@ function setup(
     secrets: { verify: async () => options.verify ?? true },
     dedupe: memoryDedupe(),
     logger,
+    ...(options.enqueue ? { enqueue: options.enqueue } : {}),
     ...(options.handleTimeoutMs ? { handleTimeoutMs: options.handleTimeoutMs } : {}),
   });
   server = app;
@@ -112,6 +118,32 @@ describe("registerWebhookRoute", () => {
     expect(lines.find((line) => line.msg === "webhook rejected")).toMatchObject({
       reason: "unknown_secret",
     });
+  });
+
+  it("enqueues a valid update without handling it in the HTTP process", async () => {
+    const enqueue = vi.fn(async () => undefined);
+    const { app, handled } = setup({ enqueue });
+    expect((await post(app)).statusCode).toBe(200);
+    expect(enqueue).toHaveBeenCalledWith(BOT_ID, expect.objectContaining({ update_id: 1 }));
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  it("enqueues a duplicate update only once", async () => {
+    const enqueue = vi.fn(async () => undefined);
+    const { app } = setup({ enqueue });
+    expect((await post(app)).statusCode).toBe(200);
+    expect((await post(app)).statusCode).toBe(200);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a retry after enqueue failure", async () => {
+    const enqueue = vi.fn(async () => {
+      throw new Error("redis unavailable");
+    });
+    const { app } = setup({ enqueue });
+    expect((await post(app)).statusCode).toBe(500);
+    expect((await post(app)).statusCode).toBe(500);
+    expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
   it("rejects a body without update_id with 400", async () => {

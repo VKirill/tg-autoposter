@@ -40,14 +40,14 @@ function error(code: string, messageKey: string) {
 
 async function facts(deps: MediaPipelineDeps, post: PostView) {
   if (!post.channelId) return null;
+  const items = post.content.media.filter((item) => watermarkable.has(item.type));
+  if (items.length === 0) return null;
   const settings = await deps.templates.services.watermarks.getWatermark(
     post.tenantId,
     post.channelId,
     post.profile,
   );
   if (!settings) return null;
-  const items = post.content.media.filter((item) => watermarkable.has(item.type));
-  if (items.length === 0) return null;
   const settingsHash = watermarkSettingsHash(settings);
   const key = mediaKey(post.content);
   const rows = await processedMediaRepository.listForPost(

@@ -28,6 +28,7 @@
     "start:worker": "node dist/apps/worker.js",
     "migrate": "tsx --env-file-if-exists=.env src/apps/migrate.ts",
     "mtproto:login": "tsx --env-file-if-exists=.env scripts/mtproto-login.ts",
+    "load:test": "pnpm build && tsx scripts/load/run.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

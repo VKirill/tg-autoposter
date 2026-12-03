@@ -22,6 +22,7 @@ Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty 
 | `NODE_ENV`                    | no       | `development`                              | `development`, `test` or `production`                                                                                                                                                                             |
 | `LOG_LEVEL`                   | no       | `debug` in development, `info` otherwise   | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`                                                                                                                                                      |
 | `DATABASE_URL`                | yes      | —                                          | `postgres://` connection URL                                                                                                                                                                                      |
+| `WEBHOOK_DATABASE_POOL_MAX`   | no       | `10`                                       | PostgreSQL connections of the webhook process                                                                                                                                                                     |
 | `REDIS_URL`                   | yes      | —                                          | `redis://` or `rediss://` URL                                                                                                                                                                                     |
 | `HTTP_HOST`                   | no       | `0.0.0.0`                                  | HTTP bind address                                                                                                                                                                                                 |
 | `HTTP_PORT`                   | no       | `3000`                                     | HTTP port                                                                                                                                                                                                         |
@@ -46,6 +47,7 @@ Configuration is parsed once by `src/infrastructure/config/env.ts` (zod). Empty 
 | `ALERT_CHAT_ID`               | no       | —                                          | Chat that receives alerts from the primary bot; empty sends to every instance admin                                                                                                                               |
 | `HOSTED_MODE`                 | no       | `false`                                    | `true` for a public instance where anyone connects their own bot. Requires webhook updates and `BOT_TOKEN`; claiming is disabled                                                                                  |
 | `UPDATES_MODE`                | no       | `auto`                                     | `auto`, `webhook` or `polling`. `auto` picks `webhook` when `PUBLIC_BASE_URL` is set. `webhook` requires `PUBLIC_BASE_URL`, and it must be `https://` unless `TELEGRAM_API_ROOT` points to a Local Bot API server |
+| `WEBHOOK_UPDATE_PROCESSING`   | no       | `queue`                                    | `queue` accepts webhooks in the webhook process and handles them in the worker; `inline` handles them in the webhook process itself                                                                               |
 | `SOURCE_CODE_URL`             | no       | `https://github.com/VKirill/tg-autoposter` | Link shown to users who open a private instance                                                                                                                                                                   |
 | `SUPPORT_URL`                 | no       | —                                          | Support chat or bot link shown in /help                                                                                                                                                                           |
 | `UPDATES_CHANNEL_URL`         | no       | —                                          | Service news channel link shown in /help                                                                                                                                                                          |
@@ -68,11 +70,13 @@ The worker schedules view capture at 1 h, 24 h and 48 h after publish, so first 
 
 ## Processes
 
-| Entry point                  | Role                                                                   |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `src/apps/webhook-server.ts` | Health, webhooks or polling for all active bots, primary bot bootstrap |
-| `src/apps/worker.ts`         | BullMQ workers: `system`, `maintenance`, `publish`, `post-lifecycle`   |
-| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                          |
+| Entry point                  | Role                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `src/apps/webhook-server.ts` | Health, webhook intake and polling for all active bots, primary bot bootstrap   |
+| `src/apps/worker.ts`         | BullMQ workers: `webhook`, `system`, `maintenance`, `publish`, `post-lifecycle` |
+| `src/apps/migrate.ts`        | Applies migrations and exits with code 0 or 1                                   |
+
+In webhook mode the HTTP process only validates and enqueues updates; the worker runs the grammY pipeline from the `webhook` queue. In polling mode the webhook-server process still handles updates itself.
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
 

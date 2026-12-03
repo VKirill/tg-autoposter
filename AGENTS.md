@@ -25,11 +25,12 @@ Foundation milestone: scaffold, data layer, queues, health checks, tests, CI and
 tg-autoposter/
 ├── src/
 │   ├── apps/                   # Composition roots (process entry points)
-│   │   ├── webhook-server.ts   # Health, webhooks or polling for all active bots, primary bot bootstrap
+│   │   ├── webhook-server.ts   # Health, webhook intake or polling for all active bots, primary bot bootstrap
 │   │   ├── bot-pipeline.ts     # Per-bot middleware order and error boundary
+│   │   ├── bot-runtime.ts      # Shared module/pipeline composition for webhook-server and worker
 │   │   ├── tenant-directory.ts # Adapter: tenants public API → what other modules need
 │   │   ├── bot-api-provider.ts # Bot API by bot id for modules (no tokens)
-│   │   ├── worker.ts           # BullMQ workers: system, maintenance, publish, post-lifecycle
+│   │   ├── worker.ts           # BullMQ workers: webhook updates, system, maintenance, publish, post-lifecycle
 │   │   ├── migrate.ts          # One-shot migration runner
 │   │   ├── bootstrap.ts        # Config + process logger, main-module check
 │   │   └── lifecycle.ts        # Graceful shutdown: reverse-order close hooks with timeout

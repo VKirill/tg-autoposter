@@ -165,6 +165,8 @@ postgres_password="$(openssl rand -hex 24)"
   printf '%s\n' "# UPDATES_CHANNEL_URL="
   printf '%s\n' "# DEFAULT_LOCALE="
   printf '%s\n' "# DEFAULT_TIMEZONE="
+  printf '%s\n' "# WEBHOOK_UPDATE_PROCESSING=queue"
+  printf '%s\n' "# WEBHOOK_DATABASE_POOL_MAX=10"
 } >"$output"
 
 chmod 600 "$output"

@@ -73,6 +73,10 @@ const envSchema = z.object({
   NODE_ENV: z.enum(NODE_ENVS).default("development"),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(LOG_LEVELS).optional()),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  WEBHOOK_DATABASE_POOL_MAX: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(200).default(10),
+  ),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   HTTP_HOST: z.preprocess(emptyToUndefined, z.string().min(1).default("0.0.0.0")),
   HTTP_PORT: z.preprocess(
@@ -165,6 +169,11 @@ const envSchema = z.object({
     emptyToUndefined,
     z.enum(["auto", "webhook", "polling"]).default("auto"),
   ),
+  WEBHOOK_UPDATE_PROCESSING: z.preprocess(
+    emptyToUndefined,
+    z.enum(["queue", "inline"]).default("queue"),
+  ),
+  WEBHOOK_TIMING: z.preprocess(emptyToUndefined, z.stringbool().default(false)),
   SOURCE_CODE_URL: z.preprocess(
     emptyToUndefined,
     z.url({ protocol: /^https?$/ }).default("https://github.com/VKirill/tg-autoposter"),
@@ -177,6 +186,8 @@ export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly logLevel: LogLevel;
   readonly databaseUrl: string;
+  /** PostgreSQL connections of the webhook process; workers keep the small default pool. */
+  readonly webhookDatabasePoolMax: number;
   readonly redisUrl: string;
   readonly httpHost: string;
   readonly httpPort: number;
@@ -227,6 +238,10 @@ export interface AppConfig {
   readonly hostedMode: boolean;
   /** Resolved from `UPDATES_MODE` (`auto` → webhook when `PUBLIC_BASE_URL` is set). */
   readonly updatesMode: "webhook" | "polling";
+  /** `queue` scales webhook handling through the worker; `inline` is the legacy single-process path. */
+  readonly webhookUpdateProcessing: "queue" | "inline";
+  /** Adds Server-Timing phase measurements to webhook responses (load-test diagnostics). */
+  readonly webhookTiming: boolean;
   readonly sourceCodeUrl: string;
   /** Support chat or bot link shown in /help. */
   readonly supportUrl: string | undefined;
@@ -326,6 +341,7 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     nodeEnv: env.NODE_ENV,
     logLevel: env.LOG_LEVEL ?? (env.NODE_ENV === "development" ? "debug" : "info"),
     databaseUrl: env.DATABASE_URL,
+    webhookDatabasePoolMax: env.WEBHOOK_DATABASE_POOL_MAX,
     redisUrl: env.REDIS_URL,
     httpHost: env.HTTP_HOST,
     httpPort: env.HTTP_PORT,
@@ -354,6 +370,8 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     alertChatId: env.ALERT_CHAT_ID,
     hostedMode,
     updatesMode,
+    webhookUpdateProcessing: env.WEBHOOK_UPDATE_PROCESSING,
+    webhookTiming: env.WEBHOOK_TIMING,
     sourceCodeUrl: env.SOURCE_CODE_URL,
     supportUrl: env.SUPPORT_URL,
     updatesChannelUrl: env.UPDATES_CHANNEL_URL,

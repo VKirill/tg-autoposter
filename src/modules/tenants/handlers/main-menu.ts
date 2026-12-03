@@ -40,9 +40,11 @@ async function menuKeyboard(
   ctx: BotContext,
   registry: MenuRegistry,
 ): Promise<InlineKeyboardMarkup> {
+  const sections = registry.list();
+  const visible = await Promise.all(sections.map((section) => section.visible(ctx)));
   const buttons: InlineKeyboardButton[] = [];
-  for (const section of registry.list()) {
-    if (await section.visible(ctx)) {
+  for (const [index, section] of sections.entries()) {
+    if (visible[index]) {
       buttons.push({ text: ctx.t(section.labelKey), callback_data: section.callback });
     }
   }

@@ -32,6 +32,7 @@ export interface PreviewInput {
   readonly issues: readonly ContentIssue[];
   readonly locale: Locale;
   readonly tenant?: TenantContext;
+  readonly skipPostExtras?: boolean;
 }
 
 export interface PreviewService {
@@ -78,9 +79,10 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       let warnings: readonly RenderWarning[] = [];
       if (!hasBlockingIssues(issues)) {
         try {
-          const rendered = await hooks().render(
-            renderInputFor(post, input.channel?.botId ?? "", input.note.content, "preview"),
-          );
+          const rendered = await hooks().render({
+            ...renderInputFor(post, input.channel?.botId ?? "", input.note.content, "preview"),
+            ...(input.skipPostExtras ? { skipPostExtras: true } : {}),
+          });
           if (!rendered.ok) {
             issues = [...issues, ...rendered.error];
           } else {
@@ -121,6 +123,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         postNumber: post.number,
         status: post.status,
         locale: input.locale,
+        longFormat: post.options.longFormat ?? "none",
       };
       const [extraRows, issueRows] = await Promise.all([
         hooks().menuRows(rowInput),

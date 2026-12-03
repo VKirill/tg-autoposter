@@ -81,6 +81,7 @@ export function testConfig(overrides: NodeJS.ProcessEnv = {}): AppConfig {
     SHUTDOWN_TIMEOUT_MS: "5000",
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     MEDIA_DIR: TEST_MEDIA_DIR,
+    WEBHOOK_UPDATE_PROCESSING: "inline",
     ...overrides,
   });
   return { ...config, httpPort: 0 };

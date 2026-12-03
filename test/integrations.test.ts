@@ -421,6 +421,11 @@ async function runArchiveImport(fileId: string): Promise<Record<string, unknown>
   const raw = await readFile(EXPORT_PATH);
   fixture.fake.addFile(fileId, { content: raw, fileSize: raw.length });
   await press("im|0|a");
+  const senderChoiceEdits = () =>
+    calls("editMessageText").filter((call) =>
+      JSON.stringify(call.params.reply_markup ?? {}).includes("im|0|s."),
+    ).length;
+  const editsBeforeUpload = senderChoiceEdits();
   const document = documentUpdate(OWNER, {
     fileId,
     fileName: "result.json",
@@ -429,13 +434,7 @@ async function runArchiveImport(fileId: string): Promise<Record<string, unknown>
   await fixture.env.fake.deliverWebhook(fixture.bot.id, document, {
     baseUrl: fixture.env.app.address,
   });
-  await waitFor(async () =>
-    calls("editMessageText").some((call) =>
-      JSON.stringify(call.params.reply_markup ?? {}).includes("im|0|s."),
-    )
-      ? true
-      : null,
-  );
+  await waitFor(async () => (senderChoiceEdits() > editsBeforeUpload ? true : null));
   await press("im|0|s.0");
   return (await finishIntegrationJob("archive-import")) as Record<string, unknown>;
 }

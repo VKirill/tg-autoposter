@@ -131,6 +131,7 @@ export async function renderDraftMenu(
     postNumber: loaded.post.number,
     status: loaded.post.status,
     locale: ctx.locale,
+    longFormat: loaded.post.options.longFormat ?? "none",
   };
   const [extraRows, issueRows] = deps.hooks
     ? await Promise.all([

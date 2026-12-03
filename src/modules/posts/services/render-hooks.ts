@@ -20,6 +20,7 @@ export interface PostRenderInput {
   readonly content: PostContentJson;
   readonly options: PostOptions;
   readonly purpose: "preview" | "publish";
+  readonly skipPostExtras?: boolean;
 }
 
 export type RenderWarning = "album_buttons_dropped" | "rich_media_dropped" | "rich_buttons_dropped";
@@ -65,6 +66,7 @@ export interface PostRenderHooks {
     postNumber: number;
     issues: readonly ContentIssue[];
     locale: string;
+    longFormat?: PostOptions["longFormat"];
   }): Promise<InlineKeyboardButton[][]>;
 }
 

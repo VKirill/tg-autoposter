@@ -38,6 +38,9 @@ describe("update dedupe", () => {
     expect(await dedupe.isFirst(botId, 7)).toBe(false);
     expect(await dedupe.isFirst(randomUUID(), 7)).toBe(true);
 
+    await dedupe.forget(botId, 7);
+    expect(await dedupe.isFirst(botId, 7)).toBe(true);
+
     const ttl = await client.ttl(`tg:upd:${botId}:7`);
     expect(ttl).toBeGreaterThan(86_300);
     expect(ttl).toBeLessThanOrEqual(86_400);

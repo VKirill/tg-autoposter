@@ -91,14 +91,14 @@ export function createCaptureFlow(deps: CaptureFlowDeps): CaptureFlow {
 
       const created = await drafts.createDraft(tenant, content, { noteOnly: false });
       if (!created.post) return { outcome: "note", postId: null };
-      const loaded = await drafts.loadPost(tenant, created.post.id);
       await preview.send(handle, chatId, {
         post: created.post,
         note: created.note,
-        channel: loaded?.channel ?? null,
+        channel: created.channel,
         issues: created.issues,
         locale,
         tenant,
+        skipPostExtras: true,
       });
       return { outcome: "draft", postId: created.post.id };
     },

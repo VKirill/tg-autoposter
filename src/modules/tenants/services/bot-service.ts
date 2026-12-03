@@ -32,6 +32,7 @@ import { botRepository, type BotPatch } from "../repositories/bot-repository.js"
 import { instanceSettingsRepository } from "../repositories/instance-settings-repository.js";
 import { tenantRepository } from "../repositories/tenant-repository.js";
 import { INSTANCE_SETTING_KEYS, type BotRow } from "../schema.js";
+import { invalidateWebhookSecretCache } from "./bot-credentials.js";
 import { applyBotCommands, registerUpdates, type UpdatesTarget } from "./bot-registration.js";
 
 export type BotTarget =
@@ -109,6 +110,7 @@ export interface BotServiceDeps {
   readonly apiFactory: ApiFactory;
   readonly registry: BotRegistry;
   readonly i18n: I18n;
+  readonly invalidateAccess?: (tenantId: string) => void;
   readonly hooks?: BotLifecycleHooks;
   /** Lazy because the runtime control is built after the tenants module. */
   readonly runtime?: () => BotRuntimeControl | undefined;
@@ -225,6 +227,7 @@ export function createBotService(deps: BotServiceDeps): BotService {
   async function afterActivation(row: BotRow, api: Api): Promise<void> {
     await applyBotCommands(api, i18n, log.child({ botId: row.id }));
     registry.invalidate(row.id);
+    invalidateWebhookSecretCache(row.id);
     await hooks?.onActivated(recordOf(row));
   }
 
@@ -406,6 +409,7 @@ export function createBotService(deps: BotServiceDeps): BotService {
         throw error;
       }
 
+      deps.invalidateAccess?.(row.tenantId);
       await afterActivation(row, api);
       log.info(
         { tenantId: row.tenantId, botId: row.id, kind: row.kind, telegramBotId },
@@ -503,6 +507,7 @@ export function createBotService(deps: BotServiceDeps): BotService {
 
       await botRepository.update(db, botId, { status: "disabled" });
       registry.invalidate(botId);
+      invalidateWebhookSecretCache(botId);
       await hooks?.onDeactivated(botId);
       log.info({ tenantId: row.tenantId, botId }, "bot disconnected");
       return ok(undefined);
@@ -521,6 +526,7 @@ export function createBotService(deps: BotServiceDeps): BotService {
         lastErrorAt: clock.now(),
       });
       registry.invalidate(botId);
+      invalidateWebhookSecretCache(botId);
       await hooks?.onDeactivated(botId);
       log.warn({ tenantId: row.tenantId, botId }, "bot token revoked");
     },
@@ -534,6 +540,7 @@ export function createBotService(deps: BotServiceDeps): BotService {
         lastErrorAt: clock.now(),
       });
       registry.invalidate(botId);
+      invalidateWebhookSecretCache(botId);
       await hooks?.onDeactivated(botId);
       log.info({ tenantId: row.tenantId, botId }, "bot disabled after owner change");
     },

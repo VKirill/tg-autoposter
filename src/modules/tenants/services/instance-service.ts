@@ -19,6 +19,7 @@ import { instanceSettingsRepository } from "../repositories/instance-settings-re
 import { telegramUserRepository } from "../repositories/telegram-user-repository.js";
 import { tenantRepository } from "../repositories/tenant-repository.js";
 import { INSTANCE_SETTING_KEYS, type BotRow } from "../schema.js";
+import { invalidateWebhookSecretCache } from "./bot-credentials.js";
 import { applyBotCommands, registerUpdates, type UpdatesTarget } from "./bot-registration.js";
 import { toBotView, type BotView } from "./bot-service.js";
 
@@ -48,6 +49,7 @@ export interface InstanceServiceDeps {
   readonly apiFactory: ApiFactory;
   readonly registry: BotRegistry;
   readonly i18n: I18n;
+  readonly invalidateAccess?: (tenantId: string) => void;
   readonly logger: Logger;
   readonly clock?: Clock;
 }
@@ -188,6 +190,7 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
       if (tenantId) {
         await tenantRepository.setOwner(tx, tenantId, userId);
         await tenantRepository.upsertUser(tx, tenantId, userId, "owner");
+        deps.invalidateAccess?.(tenantId);
       }
       log.warn({ telegramUserId: userId, tenantId }, "instance owner claimed");
       return "claimed";
@@ -253,6 +256,7 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
         adminChats: await adminCommandChats(),
       });
       registry.invalidate(row.id);
+      invalidateWebhookSecretCache(row.id);
 
       if (config.hostedMode) {
         try {
@@ -305,6 +309,7 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
         for (const member of desired) {
           await tenantRepository.upsertUser(tx, tenantId, member.id, member.role);
         }
+        deps.invalidateAccess?.(tenantId);
       });
       log.info({ tenantId, count: desired.length }, "instance admins synced");
     },

@@ -11,6 +11,7 @@ export default defineConfig({
           name: "unit",
           include: [
             "src/**/*.test.ts",
+            "scripts/**/*.test.ts",
             "test/architecture-boundaries.test.ts",
             "test/deploy-docs.test.ts",
             "test/self-host-package.test.ts",

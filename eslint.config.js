@@ -194,6 +194,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["scripts/**/*.ts"],
+    rules: { "no-console": "off" },
+  },
+  {
     files: ["src/infrastructure/**/*.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: [infrastructureBoundary] }] },
   },

@@ -47,6 +47,8 @@ export interface BotRegistryOptions {
   readonly logger: Logger;
   /** LRU capacity (default 1000 bots). */
   readonly maxSize?: number;
+  /** Runs after invalidation so credential-derived caches can drop the same bot. */
+  readonly onInvalidate?: (botId: string) => void;
 }
 
 /**
@@ -126,6 +128,7 @@ export function createBotRegistry(options: BotRegistryOptions): BotRegistry {
     },
     invalidate(botId) {
       if (cache.delete(botId)) logger.info({ botId }, "bot invalidated");
+      options.onInvalidate?.(botId);
     },
     setInstaller(next) {
       if (loadedAny) throw new Error("installer must be set before bots are loaded");

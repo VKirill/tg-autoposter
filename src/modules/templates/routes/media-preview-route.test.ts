@@ -67,11 +67,12 @@ describe("GET /m/:token", () => {
 
   it("rate-limits the 121st request within one minute", async () => {
     const token = codec.sign(POST_ID, new Date(Date.now() + 60_000));
+    const remoteAddress = "10.97.0.1";
     for (let index = 0; index < 120; index += 1) {
-      const response = await server.inject({ method: "GET", url: `/m/${token}` });
+      const response = await server.inject({ method: "GET", url: `/m/${token}`, remoteAddress });
       expect(response.statusCode).toBe(200);
     }
-    const limited = await server.inject({ method: "GET", url: `/m/${token}` });
+    const limited = await server.inject({ method: "GET", url: `/m/${token}`, remoteAddress });
     expect(limited.statusCode).toBe(429);
   });
 });

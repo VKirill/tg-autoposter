@@ -31,12 +31,7 @@ export interface LongFormatReply {
 
 type PostsForLongFormat = Pick<
   PostsApi,
-  | "findPostByNumber"
-  | "getPostContent"
-  | "getPostForEdit"
-  | "refreshPreview"
-  | "startContentEdit"
-  | "setLongFormat"
+  "getPostContent" | "getPostForEdit" | "refreshPreview" | "startContentEdit" | "setLongFormat"
 >;
 
 export interface LongFormatServiceDeps {
@@ -63,6 +58,7 @@ export interface LongFormatService {
     postNumber: number;
     issues: readonly ContentIssue[];
     locale: string;
+    longFormat?: LongFormat;
   }): Promise<InlineKeyboardButton[][]>;
   chooseLinkPreview(
     tenant: TenantContext,
@@ -135,18 +131,16 @@ export function createLongFormatService(deps: LongFormatServiceDeps): LongFormat
     },
 
     async issueActions(input) {
-      const [post, content] = await Promise.all([
-        deps.posts.findPostByNumber(input.tenantId, input.postNumber),
-        deps.posts.getPostContent(input.tenantId, input.postId),
-      ]);
-      if (!post || !content) return [];
-      const active = (post.longFormat ?? "none") !== "none";
-      const captionTooLong =
-        input.issues.some((issue) => issue.code === "caption_too_long") ||
-        (content.media.length > 0 && content.text.length > 1024);
+      const longFormat = input.longFormat ?? "none";
+      const active = longFormat !== "none";
+      const flagged = input.issues.some((issue) => issue.code === "caption_too_long");
+      if (!flagged && !active) return [];
+      const content = await deps.posts.getPostContent(input.tenantId, input.postId);
+      if (!content) return [];
+      const captionTooLong = flagged || (content.media.length > 0 && content.text.length > 1024);
       if (!captionTooLong && !active) return [];
       const rows: InlineKeyboardButton[][] = captionTooLong
-        ? this.availableFormats(post, content).map((format) => [
+        ? this.availableFormats({ longFormat }, content).map((format) => [
             {
               text: deps.i18n.t(input.locale as Locale, LABEL[format.format]),
               callback_data: encodeCallbackData(

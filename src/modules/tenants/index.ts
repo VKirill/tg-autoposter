@@ -143,6 +143,7 @@ export interface TenantsModule {
 export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
   const logger = deps.logger.child({ module: "tenants" });
   const { config, db, i18n, pendingInput, registry } = deps;
+  const access = createAccessService({ db, logger });
   const bots = createBotService({
     db,
     updates: config.updates,
@@ -150,6 +151,7 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     apiFactory: deps.apiFactory,
     registry,
     i18n,
+    invalidateAccess: (tenantId) => access.invalidateTenant(tenantId),
     ...(deps.hooks ? { hooks: deps.hooks } : {}),
     ...(deps.runtime ? { runtime: deps.runtime } : {}),
     logger,
@@ -162,11 +164,11 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     apiFactory: deps.apiFactory,
     registry,
     i18n,
+    invalidateAccess: (tenantId) => access.invalidateTenant(tenantId),
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const users = createTelegramUserService({ db, i18n });
-  const access = createAccessService({ db, logger });
   const onboarding = createOnboardingService({
     db,
     hostedMode: config.hostedMode,

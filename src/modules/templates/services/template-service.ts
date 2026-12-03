@@ -257,8 +257,10 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
         warnings: [],
       };
       if (!input.channelId) return ok(identity);
-      const template = await getTemplate(input, input.channelId, input.kind);
-      const postExtras = await extras(input.tenantId, input.postId);
+      const [template, postExtras] = await Promise.all([
+        getTemplate(input, input.channelId, input.kind),
+        input.skipPostExtras ? Promise.resolve({}) : extras(input.tenantId, input.postId),
+      ]);
       const applied = applyTemplate<PostContentJson>({
         content: input.content,
         template,

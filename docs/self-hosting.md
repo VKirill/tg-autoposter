@@ -85,6 +85,7 @@ Most optional keys are commented out at the bottom of the generated `.env`. Unco
 | `ALERT_CHAT_ID`                                                                                                   | Instance alerts in an admin Telegram chat                     | Numeric id of the admin chat                                              |
 | `SUPPORT_URL`, `UPDATES_CHANNEL_URL`                                                                              | Support and update-channel links in help screens              | Public URLs of your support chat and channel                              |
 | `DEFAULT_LOCALE`, `DEFAULT_TIMEZONE`                                                                              | Default bot language and channel time zone                    | `ru` or `en`; an IANA zone such as `Europe/Moscow`                        |
+| `WEBHOOK_UPDATE_PROCESSING`, `WEBHOOK_DATABASE_POOL_MAX`                                                          | Webhook queue mode and database capacity                      | Usually keep the defaults `queue` and `10`; tune only for high load       |
 
 For the Local Bot API profile, include the profile in `COMPOSE_PROFILES` (for example `COMPOSE_PROFILES=https,local-bot-api`, or only `local-bot-api` without Caddy), add `TELEGRAM_API_ROOT=http://telegram-bot-api:8081` as a new line in `.env`, and run `up -d` again. The app services mount the Local Bot API data volume read-only, so downloaded file paths resolve inside the app containers.
 

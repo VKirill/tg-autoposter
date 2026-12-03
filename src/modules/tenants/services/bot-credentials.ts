@@ -63,16 +63,44 @@ export function createBotCredentialsProvider(deps: {
   };
 }
 
+export interface CachedWebhookSecretVerifier extends WebhookSecretVerifier {
+  /** Drops the cached hash after a bot token, status or webhook secret changes. */
+  invalidate(botId: string): void;
+}
+
+const SECRET_CACHE_LIMIT = 2_000;
+const hashes = new Map<string, string>();
+
+/** Drops the process-local webhook secret hash after the bot row changes. */
+export function invalidateWebhookSecretCache(botId: string): void {
+  hashes.delete(botId);
+}
+
 /** Checks the secret in `/webhook/<botId>/<secret>` against the stored hash. */
 export function createWebhookSecretVerifier(deps: {
   readonly db: Database;
-}): WebhookSecretVerifier {
+}): CachedWebhookSecretVerifier {
+  function remember(botId: string, hash: string): void {
+    hashes.delete(botId);
+    hashes.set(botId, hash);
+    if (hashes.size > SECRET_CACHE_LIMIT) {
+      const oldest = hashes.keys().next().value;
+      if (oldest !== undefined) hashes.delete(oldest);
+    }
+  }
+
   return {
     async verify(botId, secret) {
+      const cached = hashes.get(botId);
+      if (cached && verifyWebhookSecret(secret, cached)) return true;
       const row = await botRepository.findById(deps.db, botId);
       if (!row || !isRunnable(row) || !row.webhookSecretHash) return false;
       if (!(await tenantIsActive(deps.db, row.tenantId))) return false;
+      remember(botId, row.webhookSecretHash);
       return verifyWebhookSecret(secret, row.webhookSecretHash);
+    },
+    invalidate(botId) {
+      hashes.delete(botId);
     },
   };
 }

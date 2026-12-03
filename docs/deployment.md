@@ -50,6 +50,13 @@ Both environment files live in their deploy directory with mode 600. Never print
 
 Staging never gets `BOT_TOKEN`: the webhook server logs WARN `primary bot disabled: BOT_TOKEN not set`, serves `/healthz` and `/readyz`, and runs no bots, so it can never take over the production bot's webhook. Production uses the owner bot token, `HOSTED_MODE=true` and `UPDATES_MODE=webhook`.
 
+Webhook intake capacity is controlled by two optional keys in the environment files:
+
+| Variable                    | Default | Purpose                                                                                                                                   |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_UPDATE_PROCESSING` | `queue` | `queue` only accepts updates in `webhook-server` and processes them in `worker`; `inline` is the legacy single-process path for debugging |
+| `WEBHOOK_DATABASE_POOL_MAX` | `10`    | PostgreSQL connections of the webhook process. Raise it for high webhook concurrency; workers keep their own smaller pools                |
+
 Both Angie sites keep `/webhook/` requests out of the access log because their paths carry per-bot secrets. TLS uses Angie's built-in ACME client: `le_tg_autoposter` for production and `le_tg_autoposter_stage` for staging. After editing a site, validate with `sudo angie -t` before `sudo systemctl reload angie`.
 
 The repo-scoped self-hosted runner `ovh-linux` (labels `ovh-linux`, `tg-autoposter`) runs as user `ubuntu` from `/home/ubuntu/tools/actions-runner-tg-autoposter`.

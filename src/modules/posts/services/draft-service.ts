@@ -12,6 +12,7 @@ import type { ChannelsApi, ChannelView, TenantDirectory } from "../../channels/i
 import type { PostContentJson } from "../models/post-content-json.js";
 import { hasBlockingIssues, validate, type ContentIssue } from "../models/post-content.js";
 import type { PostStatus } from "../models/post-status.js";
+import { draftRepository } from "../repositories/draft-repository.js";
 import { noteRepository } from "../repositories/note-repository.js";
 import { postEventRepository } from "../repositories/post-event-repository.js";
 import { postRepository } from "../repositories/post-repository.js";
@@ -41,6 +42,8 @@ export interface ImportedNoteInput {
 export interface CreatedDraft {
   readonly note: NoteRow;
   readonly post: PostRow | null;
+  /** Channel chosen for the draft; already loaded while selecting the target. */
+  readonly channel: ChannelView | null;
   readonly issues: ContentIssue[];
 }
 
@@ -118,37 +121,27 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
             }),
           )
         : {};
-      const result = await db.transaction(async (tx) => {
-        const noteNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "note");
-        const note = await noteRepository.insertNote(tx, {
-          tenantId: tenant.tenantId,
-          number: noteNo,
-          kind: "draft",
-          title: null,
-          content,
-          source: "telegram",
-          createdBy: tenant.actorTelegramId,
-        });
-        if (noteOnly) return { note, post: null };
-        const postNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "post");
-        const post = await postRepository.insertPost(tx, {
-          tenantId: tenant.tenantId,
-          number: postNo,
-          noteId: note.id,
-          channelId: target?.id ?? null,
-          status: "draft",
-          options,
-          editorTelegramUserId: tenant.actorTelegramId,
-        });
-        await postEventRepository.insertEvent(tx, {
-          postId: post.id,
-          tenantId: tenant.tenantId,
-          type: "created",
-          actor: tenant.actorTelegramId,
-          details: { noteId: note.id },
-        });
-        return { note, post };
-      });
+      const result = !noteOnly
+        ? await draftRepository.insertDraftGraph(db, {
+            tenantId: tenant.tenantId,
+            content,
+            createdBy: tenant.actorTelegramId,
+            channelId: target?.id ?? null,
+            options,
+          })
+        : await db.transaction(async (tx) => {
+            const noteNo = await deps.directory.nextTenantNumber(tx, tenant.tenantId, "note");
+            const note = await noteRepository.insertNote(tx, {
+              tenantId: tenant.tenantId,
+              number: noteNo,
+              kind: "draft",
+              title: null,
+              content,
+              source: "telegram",
+              createdBy: tenant.actorTelegramId,
+            });
+            return { note, post: null };
+          });
       const issueCodes = issues.map((issue) => issue.code);
       if (result.post) {
         log.info(
@@ -164,7 +157,7 @@ export function createDraftService(deps: DraftServiceDeps): DraftService {
       } else {
         log.info({ ...tenantLogContext(tenant), noteId: result.note.id }, "note created");
       }
-      return { ...result, issues };
+      return { ...result, channel: target, issues };
     },
 
     async createImportedNotes(tenant, notesToCreate) {

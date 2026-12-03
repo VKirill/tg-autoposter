@@ -1,6 +1,7 @@
 /** BullMQ queue names (kebab-case). */
 export const QUEUE_NAMES = {
   system: "system",
+  webhook: "webhook",
   publish: "publish",
   postLifecycle: "post-lifecycle",
   media: "media",

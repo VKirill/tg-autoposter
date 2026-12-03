@@ -68,6 +68,9 @@ describe("parseConfig", () => {
     const config = parseConfig({
       ...validEnv,
       HTTP_PORT: "8080",
+      WEBHOOK_DATABASE_POOL_MAX: "30",
+      WEBHOOK_UPDATE_PROCESSING: "inline",
+      WEBHOOK_TIMING: "true",
       SHUTDOWN_TIMEOUT_MS: "2500",
       APP_VERSION: "abc123",
       PUBLIC_BASE_URL: "https://tg.example.com",
@@ -89,6 +92,9 @@ describe("parseConfig", () => {
       UPDATES_CHANNEL_URL: "https://t.me/updates_example",
     });
     expect(config.httpPort).toBe(8080);
+    expect(config.webhookDatabasePoolMax).toBe(30);
+    expect(config.webhookUpdateProcessing).toBe("inline");
+    expect(config.webhookTiming).toBe(true);
     expect(config.shutdownTimeoutMs).toBe(2500);
     expect(config.appVersion).toBe("abc123");
     expect(config.publicBaseUrl).toBe("https://tg.example.com");

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 
 import Fastify, { type FastifyReply } from "fastify";
@@ -65,6 +65,21 @@ export interface WebhookState {
   readonly allowedUpdates: readonly string[];
 }
 
+export interface FakeBotApiFastStats {
+  readonly calls: Record<string, number>;
+  /** Number of `sendMessage` calls beyond the first for the same bot, chat and text. */
+  readonly duplicateSends: number;
+  /** Total `sendMessage` calls. */
+  readonly sends: number;
+}
+
+export interface FakeBotApiOptions {
+  /** `record` keeps full request bodies for assertions; `fast` keeps only counters. */
+  readonly mode?: "record" | "fast";
+  /** Fixed port for stand-alone fakes; tests use the default ephemeral port. */
+  readonly port?: number;
+}
+
 export interface FakeBotApi {
   /** Value for `TELEGRAM_API_ROOT`. */
   readonly url: string;
@@ -73,6 +88,8 @@ export interface FakeBotApi {
     firstName?: string;
     canManageBots?: boolean;
     managerBotId?: number;
+    /** Existing-token registrations (load tests); generated when absent. */
+    token?: string;
   }): FakeBot;
   botInfo(botId: number): BotFullInfo;
   revokeToken(token: string): void;
@@ -103,6 +120,8 @@ export interface FakeBotApi {
   deliverWebhook(botId: number, update: Update, options: { baseUrl: string }): Promise<Response>;
   calls(filter?: { method?: string; botId?: number }): readonly FakeCall[];
   clearCalls(): void;
+  /** Fast-mode counters; zeroed in record mode. */
+  fastStats(): FakeBotApiFastStats;
   close(): Promise<void>;
 }
 
@@ -192,7 +211,13 @@ function tryJson(value: string): unknown {
   }
 }
 
-export async function startFakeBotApi(): Promise<FakeBotApi> {
+/** Starts the fake in the default record mode; kept for the existing test harness. */
+export function startFakeBotApi(): Promise<FakeBotApi> {
+  return createFakeBotApi();
+}
+
+export async function createFakeBotApi(options: FakeBotApiOptions = {}): Promise<FakeBotApi> {
+  const fast = options.mode === "fast";
   const server = Fastify({ logger: false, bodyLimit: 60 * 1024 * 1024 });
   const bots = new Map<number, BotState>();
   const tokens = new Map<string, number>();
@@ -208,6 +233,10 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
   const drops: { method: string; botId?: number; chatId?: number; remaining: number }[] = [];
   let latencyMs = 0;
   let recorded: FakeCall[] = [];
+  const fastCalls = new Map<string, number>();
+  const fastSendTexts = new Map<string, number>();
+  let fastSends = 0;
+  let fastDuplicateSends = 0;
   let fileDownloads = 0;
   let nextBotId = 7_000_000_001;
   let fileCounter = 0;
@@ -271,6 +300,19 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       file_id: `up-${fileCounter}`,
       file_unique_id: `upu-${fileCounter}`,
     };
+  }
+
+  /** Fast mode keeps counters only; request bodies never reach memory beyond the current call. */
+  function countFastCall(botId: number, method: string, params: Params): void {
+    fastCalls.set(method, (fastCalls.get(method) ?? 0) + 1);
+    if (method !== "sendMessage") return;
+    fastSends += 1;
+    const text = typeof params.text === "string" ? params.text : "";
+    const textHash = createHash("sha1").update(text, "utf8").digest("hex");
+    const key = `${botId}:${String(params.chat_id)}:${textHash}`;
+    const count = (fastSendTexts.get(key) ?? 0) + 1;
+    fastSendTexts.set(key, count);
+    if (count > 1) fastDuplicateSends += 1;
   }
 
   function message(bot: FakeBot, params: Params, method: string): Message {
@@ -409,6 +451,26 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       }
       case "getChatMember": {
         const userId = Number(params.user_id);
+        if (fast) {
+          return {
+            status: "administrator",
+            user: { id: userId, is_bot: userId === bot.id, first_name: "Load admin" },
+            can_be_edited: false,
+            is_anonymous: false,
+            can_manage_chat: true,
+            can_delete_messages: true,
+            can_manage_video_chats: true,
+            can_restrict_members: true,
+            can_promote_members: true,
+            can_change_info: true,
+            can_invite_users: true,
+            can_post_messages: true,
+            can_edit_messages: true,
+            can_pin_messages: true,
+            can_manage_topics: true,
+            can_send_welcome_messages: true,
+          } as ChatMember;
+        }
         const member = members.get(`${Number(params.chat_id)}:${userId}`);
         return (
           member ?? { status: "left", user: { id: userId, is_bot: false, first_name: "User" } }
@@ -504,40 +566,44 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
       const multipartFiles = (
         request.body as Record<typeof MULTIPART_FILES, FakeUpload[]> | null
       )?.[MULTIPART_FILES];
-      recorded.push({
-        botId,
-        method,
-        params,
-        ...(multipartFiles?.length ? { files: multipartFiles } : {}),
-        at: Date.now(),
-      });
-      if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
+      if (fast) {
+        countFastCall(botId, method, params);
+      } else {
+        recorded.push({
+          botId,
+          method,
+          params,
+          ...(multipartFiles?.length ? { files: multipartFiles } : {}),
+          at: Date.now(),
+        });
+        if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
 
-      const drop = drops.find(
-        (entry) =>
-          entry.remaining > 0 &&
-          entry.method === method &&
-          (entry.botId === undefined || entry.botId === botId) &&
-          (entry.chatId === undefined || Number(params.chat_id) === entry.chatId),
-      );
-      if (drop) {
-        drop.remaining -= 1;
-        res.hijack();
-        res.raw.destroy();
-        return res;
-      }
+        const drop = drops.find(
+          (entry) =>
+            entry.remaining > 0 &&
+            entry.method === method &&
+            (entry.botId === undefined || entry.botId === botId) &&
+            (entry.chatId === undefined || Number(params.chat_id) === entry.chatId),
+        );
+        if (drop) {
+          drop.remaining -= 1;
+          res.hijack();
+          res.raw.destroy();
+          return res;
+        }
 
-      const injected = errors.find(
-        (entry) =>
-          entry.remaining > 0 &&
-          entry.error.method === method &&
-          (entry.error.botId === undefined || entry.error.botId === botId) &&
-          (entry.error.chatId === undefined || Number(params.chat_id) === entry.error.chatId),
-      );
-      if (injected) {
-        injected.remaining -= 1;
-        const { errorCode, description, retryAfter } = injected.error;
-        return reply(res, new ApiError(errorCode, description, retryAfter));
+        const injected = errors.find(
+          (entry) =>
+            entry.remaining > 0 &&
+            entry.error.method === method &&
+            (entry.error.botId === undefined || entry.error.botId === botId) &&
+            (entry.error.chatId === undefined || Number(params.chat_id) === entry.error.chatId),
+        );
+        if (injected) {
+          injected.remaining -= 1;
+          const { errorCode, description, retryAfter } = injected.error;
+          return reply(res, new ApiError(errorCode, description, retryAfter));
+        }
       }
 
       try {
@@ -562,7 +628,7 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     },
   );
 
-  await server.listen({ host: "127.0.0.1", port: 0 });
+  await server.listen({ host: "127.0.0.1", port: options.port ?? 0 });
   const address = server.server.address();
   if (!address || typeof address === "string") throw new Error("fake Bot API has no port");
   const url = `http://127.0.0.1:${address.port}`;
@@ -570,11 +636,15 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
   const api: FakeBotApi = {
     url,
     addBot(input) {
-      const id = nextBotId;
-      nextBotId += 1;
+      const tokenId = input.token ? Number(input.token.slice(0, input.token.indexOf(":"))) : NaN;
+      const id = Number.isSafeInteger(tokenId) && tokenId > 0 ? tokenId : nextBotId;
+      if (bots.has(id)) throw new Error(`fake bot ${id} is already registered`);
+      const token = input.token ?? generateToken(id);
+      if (tokens.has(token)) throw new Error("fake bot token is already registered");
+      nextBotId = Math.max(nextBotId, id + 1);
       const bot: FakeBot = {
         id,
-        token: generateToken(id),
+        token,
         username: input.username,
         firstName: input.firstName ?? input.username,
         canManageBots: input.canManageBots ?? false,
@@ -675,6 +745,13 @@ export async function startFakeBotApi(): Promise<FakeBotApi> {
     },
     clearCalls() {
       recorded = [];
+    },
+    fastStats() {
+      return {
+        calls: Object.fromEntries(fastCalls),
+        duplicateSends: fastDuplicateSends,
+        sends: fastSends,
+      };
     },
     async close() {
       await server.close();

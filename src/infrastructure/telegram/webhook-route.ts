@@ -14,8 +14,12 @@ export interface WebhookRouteOptions {
   readonly secrets: WebhookSecretVerifier;
   readonly dedupe: UpdateDedupe;
   readonly logger: Logger;
+  /** Durable asynchronous processing path; when present the route does not run bot handlers itself. */
+  readonly enqueue?: (botId: string, update: Update) => Promise<void>;
   /** Upper bound for one update; slow work belongs in queues (default 8000 ms). */
   readonly handleTimeoutMs?: number;
+  /** Adds Server-Timing phase measurements to successful responses. */
+  readonly timing?: boolean;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -61,22 +65,55 @@ export function registerWebhookRoute(server: FastifyInstance, options: WebhookRo
         return reply.status(401).send({ error: "unauthorized" });
       };
 
+      const timingEnabled = options.timing === true;
+      const startedAt = performance.now();
       if (!UUID_PATTERN.test(botId) || !SECRET_PATTERN.test(secret)) return reject("bad_path");
       if (!headerMatches(request.headers[SECRET_HEADER], secret)) {
         return reject("header_mismatch");
       }
       if (!(await options.secrets.verify(botId, secret))) return reject("unknown_secret");
+      const verifyMs = performance.now() - startedAt;
 
       const body = request.body;
       if (!isUpdate(body)) return reply.status(400).send({ error: "bad_update" });
       const updateId = body.update_id;
 
+      const dedupeStarted = performance.now();
       if (!(await options.dedupe.isFirst(botId, updateId))) {
         logger.debug({ botId, updateId }, "duplicate update skipped");
         return reply.status(200).send("");
       }
+      const dedupeMs = performance.now() - dedupeStarted;
 
+      if (options.enqueue) {
+        const enqueueStarted = performance.now();
+        try {
+          await options.enqueue(botId, body);
+        } catch (error) {
+          try {
+            await options.dedupe.forget(botId, updateId);
+          } catch (cleanupError) {
+            logger.warn({ botId, updateId, err: cleanupError }, "webhook dedupe cleanup failed");
+          }
+          logger.error({ botId, updateId, err: error }, "webhook enqueue failed");
+          return reply.status(500).send({ error: "enqueue_failed" });
+        }
+        if (timingEnabled) {
+          reply.header(
+            "server-timing",
+            [
+              `verify;dur=${verifyMs.toFixed(1)}`,
+              `dedupe;dur=${dedupeMs.toFixed(1)}`,
+              `enqueue;dur=${(performance.now() - enqueueStarted).toFixed(1)}`,
+            ].join(", "),
+          );
+        }
+        return reply.status(200).send("");
+      }
+
+      const registryStarted = performance.now();
       const bot = await options.registry.get(botId);
+      const registryMs = performance.now() - registryStarted;
       if (!bot) {
         logger.warn({ botId, updateId }, "webhook for unavailable bot");
         return reply.status(200).send("");
@@ -98,6 +135,17 @@ export function registerWebhookRoute(server: FastifyInstance, options: WebhookRo
             "update handling failed",
           );
         }
+      }
+      if (timingEnabled) {
+        reply.header(
+          "server-timing",
+          [
+            `verify;dur=${verifyMs.toFixed(1)}`,
+            `dedupe;dur=${dedupeMs.toFixed(1)}`,
+            `registry;dur=${registryMs.toFixed(1)}`,
+            `handle;dur=${(performance.now() - started).toFixed(1)}`,
+          ].join(", "),
+        );
       }
       return reply.status(200).send("");
     },

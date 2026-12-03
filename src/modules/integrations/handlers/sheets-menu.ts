@@ -15,6 +15,7 @@ import type { ChannelsApi } from "../../channels/index.js";
 import type { FeedDetail } from "../models/schedule-window.js";
 import type { SheetLinkRow } from "../schema.js";
 import type { SheetsService } from "../services/sheets-service.js";
+import { errorSnapshot } from "./conversation-errors.js";
 
 export const SHEETS_CONNECT_CONVERSATION = "integrations-sheets-connect";
 const SHEETS_CALLBACK = /^sh\|(\d+)\|(.+)$/;
@@ -167,9 +168,16 @@ export function createSheetsConnectConversation(deps: SheetsMenuDeps) {
     }
     if (detail === null) return;
 
-    const result = await conversation.external(async () =>
-      deps.sheets.connect(tenant, { spreadsheetInput, channelId, detail }),
-    );
+    const result = await conversation.external(async () => {
+      const connectResult = await deps.sheets.connect(tenant, {
+        spreadsheetInput,
+        channelId,
+        detail,
+      });
+      return connectResult.ok
+        ? connectResult
+        : { ...connectResult, error: errorSnapshot(connectResult.error) };
+    });
     if (!result.ok) {
       await ctx.reply(t(result.error.messageKey, result.error.params as never));
       return;

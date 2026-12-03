@@ -10,6 +10,7 @@ import {
 } from "../../../infrastructure/telegram/index.js";
 import type { TenantContext, TenantRole } from "../../../shared/index.js";
 import type { NotionImportService } from "../services/notion-import-service.js";
+import { errorSnapshot } from "./conversation-errors.js";
 
 export const NOTION_TOKEN_CONVERSATION = "integrations-notion-token";
 export const NOTION_PAGE_CONVERSATION = "integrations-notion-page";
@@ -90,7 +91,7 @@ async function captureToken(
 
     const error = await conversation.external(async () => {
       const result = await deps.notion.saveToken(tenant, token);
-      return result.ok ? null : result.error;
+      return result.ok ? null : errorSnapshot(result.error);
     });
     if (error) {
       await answer.reply(t(error.messageKey, error.params as never));
@@ -150,7 +151,7 @@ async function waitForPageAndImport(
     }
     const error = await conversation.external(async () => {
       const result = await deps.notion.requestImport(tenant, input);
-      return result.ok ? null : result.error;
+      return result.ok ? null : errorSnapshot(result.error);
     });
     if (!error) return;
     await answer.reply(t(error.messageKey, error.params as never));

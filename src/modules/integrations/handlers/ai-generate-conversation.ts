@@ -5,6 +5,7 @@ import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
 import type { TenantContext, TenantRole } from "../../../shared/index.js";
 import type { AiAssistantService } from "../services/ai-assistant-service.js";
+import { errorSnapshot } from "./conversation-errors.js";
 
 export const AI_GENERATE_CONVERSATION = "integrations-ai-generate";
 const MAX_ATTEMPTS = 3;
@@ -64,7 +65,7 @@ export function createAiGenerateConversation(deps: AiGenerateConversationDeps) {
       }
       const error = await conversation.external(async () => {
         const result = await deps.assistant.requestGenerate(tenant, arg.channelId, brief.trim());
-        return result.ok ? null : result.error;
+        return result.ok ? null : errorSnapshot(result.error);
       });
       if (error) {
         await answer.reply(t(error.messageKey, error.params as never), {

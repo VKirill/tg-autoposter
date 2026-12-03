@@ -1,0 +1,80 @@
+{
+  "id": 123456789,
+  "name": "Exported channel",
+  "messages": [
+    {
+      "id": 101,
+      "type": "message",
+      "date": "2026-01-10T10:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "text_entities": [{ "type": "plain", "text": "ARCHIVE-SECRET-TEXT-FIXTURE plain update" }]
+    },
+    {
+      "id": 102,
+      "type": "message",
+      "date": "2026-01-10T11:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "text_entities": [
+        { "type": "plain", "text": "Launch " },
+        { "type": "bold", "text": "boldly" },
+        { "type": "plain", "text": " today" }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "message",
+      "date": "2026-01-10T12:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "text_entities": [
+        { "type": "plain", "text": "Read " },
+        { "type": "text_link", "text": "the guide", "href": "https://example.test/guide" },
+        { "type": "plain", "text": " now" }
+      ]
+    },
+    {
+      "id": 104,
+      "type": "message",
+      "date": "2026-01-10T13:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "text_entities": [{ "type": "plain", "text": "Weekend deals 😀🔥 inside" }]
+    },
+    {
+      "id": 105,
+      "type": "message",
+      "date": "2026-01-10T14:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "photo": "photos/105.jpg",
+      "text_entities": [{ "type": "plain", "text": "Photo post with useful caption" }]
+    },
+    {
+      "id": 106,
+      "type": "message",
+      "date": "2026-01-10T15:00:00",
+      "from": "Owner",
+      "from_id": "user222",
+      "text_entities": [{ "type": "plain", "text": "Owner note" }]
+    },
+    {
+      "id": 107,
+      "type": "service",
+      "date": "2026-01-10T15:30:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "text_entities": [{ "type": "plain", "text": "Channel created" }]
+    },
+    {
+      "id": 108,
+      "type": "message",
+      "date": "2026-01-10T16:00:00",
+      "from": "Tenant Bot",
+      "from_id": "user111",
+      "photo": "photos/108.jpg",
+      "text_entities": []
+    }
+  ]
+}

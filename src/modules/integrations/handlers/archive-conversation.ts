@@ -5,6 +5,7 @@ import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
 import type { TenantContext, TenantRole } from "../../../shared/index.js";
 import type { ArchiveImportService } from "../services/archive-import-service.js";
+import { errorSnapshot } from "./conversation-errors.js";
 
 export const ARCHIVE_CONVERSATION = "integrations-archive";
 export const ARCHIVE_CANCEL_CALLBACK = "im|0|cx";
@@ -86,9 +87,12 @@ export function createArchiveConversation(deps: ArchiveConversationDeps) {
         continue;
       }
 
-      const result = await conversation.external(() =>
-        deps.archive.acceptDocument(tenant, document),
-      );
+      const result = await conversation.external(async () => {
+        const acceptResult = await deps.archive.acceptDocument(tenant, document);
+        return acceptResult.ok
+          ? acceptResult
+          : { ...acceptResult, error: errorSnapshot(acceptResult.error) };
+      });
       if (!result.ok) {
         await input.reply(t(result.error.messageKey, result.error.params as never));
       }

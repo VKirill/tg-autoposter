@@ -18,7 +18,7 @@ channels-action-publish = posting
 channels-action-edit = editing
 channels-action-delete = deleting
 channels-action-pin = pinning
-channels-action-invite = invites
+channels-action-invite = join requests
 channels-action-welcome = welcomes
 channels-error-forbidden = Missing permission: { $permission }.
 channels-invite-invalid = This link is invalid or already used.
@@ -61,11 +61,21 @@ channels-kind-group = group
 channels-kind-supergroup = supergroup
 channels-kind-forum = forum
 channels-card =
-    { $title } ({ $kind }){ $username }
-    Time zone: { $timezone }
-    Discussion: { $discussion }
-    Team: { $members }
-    Rights checked: { $checkedAt }
+    { $icon } <b>{ $title }</b>
+    { $kind } · { $username }
+
+    🕒 Time zone: { $timezone }
+    💬 Discussion: { $discussion }
+    👥 Team: { $members ->
+        [0] nobody yet
+        [one] { $members } member
+       *[other] { $members } members
+    }
+
+    <b>Bot rights</b> · checked { $checkedAt }
+channels-card-rights-core = <i>For posts:</i>
+channels-card-rights-optional = <i>Optional — for join requests and welcome messages:</i>
+channels-card-right-missing = { $action } — not granted
 channels-private = private
 channels-no-discussion = none
 channels-btn-refresh = 🔄 Check rights

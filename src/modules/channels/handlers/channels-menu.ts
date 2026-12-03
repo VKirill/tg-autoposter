@@ -3,13 +3,18 @@ import type { InlineKeyboardButton } from "grammy/types";
 
 import type { BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
-import { actionsForKind, allowedActions } from "../models/channel-rights.js";
+import {
+  CORE_ACTIONS,
+  OPTIONAL_ACTIONS,
+  allowedActions,
+  type ChannelAction,
+} from "../models/channel-rights.js";
 import { COMMON_TIMEZONES, formatUtcOffset } from "../models/timezones.js";
 import type { ChannelView } from "../types.js";
 import { sendAddChatPrompt } from "./add-channel.js";
 import type { ChannelHandlerDeps } from "./composer.js";
 import { isTenantAdmin } from "./composer.js";
-import { formatDateTime, showMenu } from "./display.js";
+import { escapeHtml, formatDateTime, showMenu } from "./display.js";
 import { TIMEZONE_CONVERSATION, type TimezoneConversationArg } from "./timezone-conversation.js";
 
 const PAGE_SIZE = 8;
@@ -18,6 +23,13 @@ const CHANNEL_CALLBACK = /^ch\|(\d+)\|(.+)$/;
 function cb(channelNumber: number, arg: string): string {
   return encodeCallbackData("ch", channelNumber, arg);
 }
+
+const KIND_ICONS: Readonly<Record<ChannelView["kind"], string>> = {
+  channel: "📢",
+  group: "👥",
+  supergroup: "👥",
+  forum: "🗂",
+};
 
 function statusIcon(channel: ChannelView): string {
   if (!channel.isActive) return channel.deactivatedReason === "pending_approval" ? "⏳" : "⛔";
@@ -73,20 +85,29 @@ export function registerChannelsMenu(
     }
     const { channel, allowed } = card;
     const now = new Date();
+    const rightLine = (action: ChannelAction, missingIcon: string): string => {
+      const label = ctx.t(`channels-action-${action}`);
+      return allowed.has(action)
+        ? `✅ ${label}`
+        : `${missingIcon} ${ctx.t("channels-card-right-missing", { action: label })}`;
+    };
     const text = [
       ctx.t("channels-card", {
-        title: channel.title,
+        icon: KIND_ICONS[channel.kind],
+        title: escapeHtml(channel.title),
         kind: ctx.t(`channels-kind-${channel.kind}`),
-        username: channel.username ? ` @${channel.username}` : ` · ${ctx.t("channels-private")}`,
+        username: channel.username ? `@${channel.username}` : ctx.t("channels-private"),
         timezone: `${channel.timezone} (${formatUtcOffset(channel.timezone, now)})`,
-        discussion: card.discussionTitle ?? ctx.t("channels-no-discussion"),
+        discussion: escapeHtml(card.discussionTitle ?? ctx.t("channels-no-discussion")),
         members: card.memberCount,
         checkedAt: formatDateTime(channel.rightsCheckedAt, ctx.locale, channel.timezone),
       }),
       "",
-      ...actionsForKind(channel.kind).map(
-        (action) => `${allowed.has(action) ? "✓" : "✗"} ${ctx.t(`channels-action-${action}`)}`,
-      ),
+      ctx.t("channels-card-rights-core"),
+      ...CORE_ACTIONS.map((action) => rightLine(action, "⚠️")),
+      "",
+      ctx.t("channels-card-rights-optional"),
+      ...OPTIONAL_ACTIONS.map((action) => rightLine(action, "▫️")),
     ].join("\n");
     const n = channel.number;
     const sectionRows: InlineKeyboardButton[][] = [];
@@ -94,22 +115,27 @@ export function registerChannelsMenu(
       if (section.visible && !(await section.visible(ctx, channel.id))) continue;
       sectionRows.push([{ text: ctx.t(section.labelKey), callback_data: section.callbackData(n) }]);
     }
-    await showMenu(ctx, text, {
-      inline_keyboard: [
-        [
-          { text: ctx.t("channels-btn-refresh"), callback_data: cb(n, "rf") },
-          { text: ctx.t("channels-btn-timezone"), callback_data: cb(n, "tz") },
+    await showMenu(
+      ctx,
+      text,
+      {
+        inline_keyboard: [
+          [
+            { text: ctx.t("channels-btn-refresh"), callback_data: cb(n, "rf") },
+            { text: ctx.t("channels-btn-timezone"), callback_data: cb(n, "tz") },
+          ],
+          [
+            { text: ctx.t("channels-btn-team"), callback_data: encodeCallbackData("tm", n, "ch") },
+            channel.isActive
+              ? { text: ctx.t("channels-btn-disconnect"), callback_data: cb(n, "off") }
+              : { text: ctx.t("channels-btn-reconnect"), callback_data: cb(n, "on") },
+          ],
+          ...sectionRows,
+          [{ text: ctx.t("channels-btn-back"), callback_data: cb(0, "list.0") }],
         ],
-        [
-          { text: ctx.t("channels-btn-team"), callback_data: encodeCallbackData("tm", n, "ch") },
-          channel.isActive
-            ? { text: ctx.t("channels-btn-disconnect"), callback_data: cb(n, "off") }
-            : { text: ctx.t("channels-btn-reconnect"), callback_data: cb(n, "on") },
-        ],
-        ...sectionRows,
-        [{ text: ctx.t("channels-btn-back"), callback_data: cb(0, "list.0") }],
-      ],
-    });
+      },
+      { html: true },
+    );
   }
 
   async function renderTimezones(ctx: BotContext, channel: ChannelView): Promise<void> {

@@ -90,3 +90,9 @@ export function missingActions(
 export function actionsForKind(_kind: ChannelKind): readonly ChannelAction[] {
   return CHANNEL_ACTIONS;
 }
+
+/** Actions every connected chat needs for posting. */
+export const CORE_ACTIONS: readonly ChannelAction[] = ["publish", "edit", "delete", "pin"];
+
+/** Actions needed only for join requests and welcome messages; the rest works without them. */
+export const OPTIONAL_ACTIONS: readonly ChannelAction[] = ["invite", "welcome"];

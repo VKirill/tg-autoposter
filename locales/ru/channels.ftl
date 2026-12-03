@@ -18,7 +18,7 @@ channels-action-publish = публикация
 channels-action-edit = редактирование
 channels-action-delete = удаление
 channels-action-pin = закрепление
-channels-action-invite = приглашения
+channels-action-invite = приём заявок
 channels-action-welcome = приветствия
 channels-error-forbidden = Нет права: { $permission }.
 channels-invite-invalid = Ссылка недействительна или уже использована.
@@ -61,11 +61,22 @@ channels-kind-group = группа
 channels-kind-supergroup = супергруппа
 channels-kind-forum = форум
 channels-card =
-    { $title } ({ $kind }){ $username }
-    Часовой пояс: { $timezone }
-    Обсуждение: { $discussion }
-    Команда: { $members }
-    Права проверены: { $checkedAt }
+    { $icon } <b>{ $title }</b>
+    { $kind } · { $username }
+
+    🕒 Часовой пояс: { $timezone }
+    💬 Обсуждение: { $discussion }
+    👥 Команда: { $members ->
+        [0] пока никого
+        [one] { $members } участник
+        [few] { $members } участника
+       *[other] { $members } участников
+    }
+
+    <b>Права бота</b> · проверены { $checkedAt }
+channels-card-rights-core = <i>Для постов:</i>
+channels-card-rights-optional = <i>По желанию — для заявок на вступление и приветствий:</i>
+channels-card-right-missing = { $action } — не выдано
 channels-private = приватный
 channels-no-discussion = нет
 channels-btn-refresh = 🔄 Проверить права

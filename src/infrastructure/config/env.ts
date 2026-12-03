@@ -23,6 +23,8 @@ export const OPTIONAL_KEYS = [
   "TELEGRAM_API_ID",
   "TELEGRAM_API_HASH",
   "MTPROTO_SESSION",
+  "SUPPORT_URL",
+  "UPDATES_CHANNEL_URL",
 ] as const;
 
 export const DEFAULT_TELEGRAM_API_ROOT = "https://api.telegram.org";
@@ -167,6 +169,8 @@ const envSchema = z.object({
     emptyToUndefined,
     z.url({ protocol: /^https?$/ }).default("https://github.com/VKirill/tg-autoposter"),
   ),
+  SUPPORT_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^https$/ }).optional()),
+  UPDATES_CHANNEL_URL: z.preprocess(emptyToUndefined, z.url({ protocol: /^https$/ }).optional()),
 });
 
 export interface AppConfig {
@@ -224,6 +228,10 @@ export interface AppConfig {
   /** Resolved from `UPDATES_MODE` (`auto` → webhook when `PUBLIC_BASE_URL` is set). */
   readonly updatesMode: "webhook" | "polling";
   readonly sourceCodeUrl: string;
+  /** Support chat or bot link shown in /help. */
+  readonly supportUrl: string | undefined;
+  /** Service news channel link shown in /help. */
+  readonly updatesChannelUrl: string | undefined;
   /** Names of optional keys that were not set. */
   readonly unsetOptionalKeys: readonly string[];
 }
@@ -347,6 +355,8 @@ export function parseConfig(source: NodeJS.ProcessEnv): AppConfig {
     hostedMode,
     updatesMode,
     sourceCodeUrl: env.SOURCE_CODE_URL,
+    supportUrl: env.SUPPORT_URL,
+    updatesChannelUrl: env.UPDATES_CHANNEL_URL,
     unsetOptionalKeys: Object.freeze([...unsetOptionalKeys]),
   });
 }

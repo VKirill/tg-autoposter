@@ -79,7 +79,6 @@ templates-card-hidden = Hidden text: { $clicks } clicks, { $users } people
 templates-card-quiz = Quiz: { $total } answers, { $correctPercent }% correct
 templates-card-quiz-option = { $index }. { $option } — { $count }
 
-templates-long-title = The caption is longer than 1024 characters ({ $length }). How to publish?
 templates-long-preview = 🖼 Image above the text
 templates-long-rich = 📰 Rich message
 templates-long-edit = ✏️ Shorten manually

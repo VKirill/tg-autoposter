@@ -10,8 +10,21 @@ tenants-error-primary-unavailable = Основной бот сервиса се�
 
 tenants-cmd-start = Главное меню
 tenants-cmd-bot = Настройки бота
+tenants-cmd-newpost = Новый пост
+tenants-cmd-schedule = Контент-план
+tenants-cmd-notes = Заметки
+tenants-cmd-channels = Каналы
+tenants-cmd-addchannel = Подключить канал
+tenants-cmd-addgroup = Подключить группу
+tenants-cmd-team = Команда
+tenants-cmd-settings = Настройки
+tenants-cmd-statistic = Статистика
+tenants-cmd-advertisers = Рекламодатели
+tenants-cmd-broadcast = Рассылка
 tenants-cmd-updatebot = Обновить токен бота
 tenants-cmd-lang = Язык / Language
+tenants-cmd-help = Помощь
+tenants-cmd-admin = Админка
 
 tenants-onboarding-guide =
     👋 Привет! Я помогаю вести Telegram-каналы: планирую, публикую, закрепляю и удаляю посты по расписанию. Всё бесплатно.
@@ -75,6 +88,34 @@ tenants-token-rotated = ✅ Токен обновлён, бот работает
 tenants-token-use-updatebot = Похоже, это токен бота. Я удалил сообщение. Чтобы сменить токен, используйте /updatebot.
 tenants-lang-choose = Выберите язык:
 tenants-lang-set = Готово, язык: русский.
+tenants-lang-button-ru = 🇷🇺 Русский
+tenants-lang-button-en = 🇬🇧 English
+tenants-lang-auto = Автоматически (язык Telegram)
+
+tenants-help-text =
+    ℹ️ Как пользоваться ботом
+
+    Отправьте боту текст, фото, видео или альбом: бот сохранит черновик и предложит канал и время.
+
+    /newpost — новый пост
+    /schedule — контент-план
+    /notes — заметки и шаблоны
+    /channels — каналы и группы
+    /addchannel — подключить канал
+    /addgroup — подключить группу или форум
+    /team — команда
+    /settings — настройки
+    /statistic — статистика
+    /advertisers — рекламодатели
+    /broadcast — рассылка подписчикам
+    /updatebot — обновить токен бота
+    /lang — язык
+    /help — помощь
+tenants-help-admin-line = /admin — панель администратора
+tenants-help-menu-button = ℹ️ Помощь
+tenants-help-button-support = 💬 Поддержка
+tenants-help-button-updates = 📢 Новости сервиса
+tenants-help-button-source = ⭐ Исходный код
 
 tenants-notify-bot-revoked = ⚠️ Токен бота @{ $username } больше не действует, бот остановлен. Пришлите новый токен из @BotFather сюда: нажмите /start → «🔑 Вставить токен».
 tenants-notify-managed-refreshed = Токен бота @{ $username } был отозван, я выпустил новый. Бот продолжает работать.

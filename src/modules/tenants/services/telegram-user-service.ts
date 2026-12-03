@@ -7,7 +7,7 @@ import { telegramUserRepository } from "../repositories/telegram-user-repository
 export interface TelegramUserService {
   /** Records that the user was seen; returns the language chosen in /lang, if any. */
   touch(user: User): Promise<{ language: Locale | null }>;
-  setLanguage(userId: number, locale: Locale): Promise<void>;
+  setLanguage(userId: number, locale: Locale | null): Promise<void>;
   /** The stored language, or the best match for Telegram's `language_code`. */
   getLocale(userId: number, languageCode: string | undefined): Promise<Locale>;
 }

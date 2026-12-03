@@ -28,7 +28,7 @@ function weekdayList(t: T, mask: number): string {
   return days.join(", ");
 }
 
-/** `Каждый день в 09:00, до 31.12.2026` */
+/** `Every day at 09:00, until 31.12.2026` (localized). */
 export function ruleText(t: T, rule: RepeatRule): string {
   let text: string;
   switch (rule.kind) {

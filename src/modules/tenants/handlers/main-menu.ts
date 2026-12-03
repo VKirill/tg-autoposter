@@ -27,6 +27,13 @@ export const TENANTS_MENU_SECTIONS: readonly MenuSection[] = [
     callback: "tn|lang",
     visible: () => true,
   },
+  {
+    id: "help",
+    order: 1000,
+    labelKey: "tenants-help-menu-button",
+    callback: "help|0|0",
+    visible: () => true,
+  },
 ];
 
 async function menuKeyboard(
@@ -61,10 +68,14 @@ export function createMainMenuComposer(registry: MenuRegistry): Composer<BotCont
 }
 
 /** Sends the main menu, or edits the current message when it came from a button. */
-export async function renderMainMenu(ctx: BotContext, registry: MenuRegistry): Promise<void> {
+export async function renderMainMenu(
+  ctx: BotContext,
+  registry: MenuRegistry,
+  options: { readonly edit?: boolean } = {},
+): Promise<void> {
   const text = ctx.t("tenants-menu-title", { username: ctx.botRecord.username });
   const reply_markup = await menuKeyboard(ctx, registry);
-  if (ctx.callbackQuery?.message) {
+  if ((options.edit ?? true) && ctx.callbackQuery?.message) {
     try {
       await ctx.editMessageText(text, { reply_markup });
       return;

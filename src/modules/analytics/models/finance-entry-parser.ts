@@ -9,12 +9,12 @@ export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
 
 const ENTRY =
-  /^\s*(\d[\d \u00a0]{0,11})(?:[.,](\d{1,2}))?\s*(?:(₽|руб\.?|р\.?)(?=\s|$))?\s*(.*)$/iu;
+  /^\s*(\d[\d \u00a0]{0,11})(?:[.,](\d{1,2}))?\s*(?:(₽|\u0440\u0443\u0431\.?|\u0440\.?)(?=\s|$))?\s*(.*)$/iu;
 const MAX_RUBLES = 100_000_000;
 const COMMENT_MAX = 200;
 
 /**
- * Parses quick finance input such as `16 500,50 р. донат`.
+ * Parses quick finance input such as `16 500,50 ₽ donation`.
  * Amounts are rubles and return in minor units (kopecks).
  */
 export function parseFinanceEntry(text: string): ParsedFinanceEntry | null {

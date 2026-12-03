@@ -1,3 +1,4 @@
+// i18n-exempt: legal ad label default required for marked advertising posts
 import { DomainError, err, ok, type Result } from "../../../shared/index.js";
 import type { PostContentJson } from "../../posts/index.js";
 

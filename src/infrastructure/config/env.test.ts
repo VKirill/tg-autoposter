@@ -47,6 +47,8 @@ describe("parseConfig", () => {
       "TELEGRAM_API_ID",
       "TELEGRAM_API_HASH",
       "MTPROTO_SESSION",
+      "SUPPORT_URL",
+      "UPDATES_CHANNEL_URL",
     ]);
   });
 
@@ -83,6 +85,8 @@ describe("parseConfig", () => {
       TELEGRAM_API_ID: "123456",
       TELEGRAM_API_HASH: "0123456789abcdef0123456789abcdef",
       MTPROTO_SESSION: "1AAWZF8test-session-value",
+      SUPPORT_URL: "https://t.me/support_example",
+      UPDATES_CHANNEL_URL: "https://t.me/updates_example",
     });
     expect(config.httpPort).toBe(8080);
     expect(config.shutdownTimeoutMs).toBe(2500);
@@ -407,6 +411,34 @@ describe("primary bot settings", () => {
 
   it("defaults SOURCE_CODE_URL to the public repository", () => {
     expect(parseConfig(validEnv).sourceCodeUrl).toBe("https://github.com/VKirill/tg-autoposter");
+  });
+});
+
+describe("help links", () => {
+  it("parses optional https links and treats blanks as unset", () => {
+    const config = parseConfig({
+      ...validEnv,
+      SUPPORT_URL: "https://t.me/support_example",
+      UPDATES_CHANNEL_URL: "https://t.me/updates_example",
+    });
+    expect(config.supportUrl).toBe("https://t.me/support_example");
+    expect(config.updatesChannelUrl).toBe("https://t.me/updates_example");
+
+    const blank = parseConfig({ ...validEnv, SUPPORT_URL: "", UPDATES_CHANNEL_URL: "" });
+    expect(blank.supportUrl).toBeUndefined();
+    expect(blank.updatesChannelUrl).toBeUndefined();
+    expect(blank.unsetOptionalKeys).toEqual(
+      expect.arrayContaining(["SUPPORT_URL", "UPDATES_CHANNEL_URL"]),
+    );
+  });
+
+  it("rejects non-https help links", () => {
+    expect(captureError({ ...validEnv, SUPPORT_URL: "http://t.me/x" }).issues[0]?.key).toBe(
+      "SUPPORT_URL",
+    );
+    expect(
+      captureError({ ...validEnv, UPDATES_CHANNEL_URL: "ftp://example.com/x" }).issues[0]?.key,
+    ).toBe("UPDATES_CHANNEL_URL");
   });
 });
 

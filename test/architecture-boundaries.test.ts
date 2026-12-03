@@ -112,6 +112,41 @@ describe("architecture boundaries", { timeout: 30_000 }, () => {
     });
   });
 
+  describe("user-facing text", () => {
+    const handler = "src/modules/posts/handlers/x.ts";
+
+    it("rejects hardcoded reply text and accepts translation keys", async () => {
+      const errors = await restrictedSyntax('ctx.reply("Hello")\n', handler);
+      expect(errors[0]).toMatch(/User-facing text must come from ctx\.t\(\)\/i18n\.t\(\)/);
+      expect(await restrictedSyntax('ctx.reply(ctx.t("tenants-help-text"))\n', handler)).toEqual(
+        [],
+      );
+    });
+
+    it("rejects letter templates but allows templates whose text is only escapes", async () => {
+      expect((await restrictedSyntax("ctx.reply(`Пост ${n}`)\n", handler)).length).toBeGreaterThan(
+        0,
+      );
+      expect(await restrictedSyntax("ctx.reply(`${a}\\n${b}`)\n", handler)).toEqual([]);
+    });
+
+    it("allows emoji-only button labels and callback data", async () => {
+      expect(await restrictedSyntax('kb.text("✅", "x|1|0")\n', handler)).toEqual([]);
+      expect(
+        (await restrictedSyntax('kb.text("Open", "x|1|0")\n', handler)).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("rejects a hardcoded callback answer", async () => {
+      const errors = await restrictedSyntax('ctx.answerCallbackQuery({ text: "Done" })\n', handler);
+      expect(errors[0]).toMatch(/User-facing text/);
+    });
+
+    it("does not apply the module UI rule to infrastructure", async () => {
+      expect(await restrictedSyntax('ctx.reply("Hello")\n', "src/infrastructure/x.ts")).toEqual([]);
+    });
+  });
+
   describe("schema barrel", () => {
     it("allows re-exporting a module schema", async () => {
       const code = `export * from "../../modules/tenants/schema.js";\n`;

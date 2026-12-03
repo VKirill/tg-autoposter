@@ -1,3 +1,4 @@
+// i18n-exempt: date parser keywords for Russian and English user input
 import { DateTime, type DurationLikeObject } from "luxon";
 
 import { err, ok, type Result } from "../../../shared/index.js";

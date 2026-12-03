@@ -74,7 +74,7 @@ export interface PostHandlerDeps {
   readonly hooks?: RenderHooksRef;
   /** Media/analytics additions to post menus and cards (Task 36). */
   readonly publishHooks?: PublishHooks;
-  /** `🗓 /postN запланирован на …` for a scheduled post. */
+  /** `🗓 /postN scheduled for …` for a scheduled post. */
   scheduledText(
     locale: Locale,
     post: { number: number; publishAt: Date | null; channelId: string | null },

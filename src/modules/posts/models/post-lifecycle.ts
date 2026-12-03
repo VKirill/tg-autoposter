@@ -1,3 +1,4 @@
+// i18n-exempt: duration parser keywords for Russian and English user input
 import { err, MINUTE_MS, ok, type Result } from "../../../shared/index.js";
 
 /** Last minute after publishing at which a bot may still delete the message (47 h 50 min). */

@@ -80,6 +80,36 @@ function pureModelsFromDepth(depth) {
   };
 }
 
+const HAS_LETTERS = "/[A-Za-zА-Яа-яЁё]/";
+const USER_TEXT_MESSAGE =
+  "User-facing text must come from ctx.t()/i18n.t() and locales/<lang>/<area>.ftl.";
+
+const userTextRules = {
+  "no-restricted-syntax": [
+    "error",
+    {
+      selector: `CallExpression[callee.property.name=/^(reply|editMessageText|editMessageCaption|sendMessage|answerCallbackQuery)$/] > Literal[value=${HAS_LETTERS}]`,
+      message: USER_TEXT_MESSAGE,
+    },
+    {
+      selector: `CallExpression[callee.property.name=/^(text|url)$/] > Literal:nth-child(1)[value=${HAS_LETTERS}]`,
+      message: USER_TEXT_MESSAGE,
+    },
+    {
+      selector: `CallExpression[callee.property.name=/^(reply|editMessageText|editMessageCaption|sendMessage|answerCallbackQuery)$/] > TemplateLiteral:has(TemplateElement[value.cooked=${HAS_LETTERS}])`,
+      message: USER_TEXT_MESSAGE,
+    },
+    {
+      selector: `CallExpression[callee.property.name=/^(text|url)$/] > TemplateLiteral:nth-child(1):has(TemplateElement[value.cooked=${HAS_LETTERS}])`,
+      message: USER_TEXT_MESSAGE,
+    },
+    {
+      selector: `CallExpression[callee.property.name='answerCallbackQuery'] Property[key.name='text'] > Literal[value=${HAS_LETTERS}]`,
+      message: USER_TEXT_MESSAGE,
+    },
+  ],
+};
+
 /** The schema barrel may re-export module schemas and nothing else from modules/. */
 const schemaBarrelBoundary = {
   regex: "(^|/)modules(/(?![a-z0-9-]+/schema\\.js$).*)?$",
@@ -199,6 +229,14 @@ export default tseslint.config(
   {
     files: ["src/modules/*/*.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: [deepImportFromModuleRoot] }] },
+  },
+  {
+    files: [
+      "src/modules/*/handlers/**/*.ts",
+      "src/modules/*/jobs/**/*.ts",
+      "src/modules/*/services/**/*.ts",
+    ],
+    rules: userTextRules,
   },
   ...moduleLayerBlocks(),
   {

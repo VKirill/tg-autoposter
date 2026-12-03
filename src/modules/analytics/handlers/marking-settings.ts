@@ -65,10 +65,10 @@ async function showMenu(
   await ctx.reply(text, { reply_markup });
 }
 
-function sampleLabel(template: string | undefined): string {
+function sampleLabel(template: string | undefined, t: T): string {
   return renderAdLabel(template, {
-    legalName: "ООО «Ромашка»",
-    advertiserName: "Ромашка",
+    legalName: t("analytics-marking-sample-legal-name"),
+    advertiserName: t("analytics-marking-sample-advertiser-name"),
     inn: "7707083893",
     erid: "abc123",
   });
@@ -117,7 +117,7 @@ export function createLabelTemplateConversation(deps: MarkingSettingsDeps) {
         await ctx.reply(t(saved.error.messageKey, saved.error.params as never));
         return;
       }
-      await ctx.reply(t("analytics-marking-preview", { label: sampleLabel(template) }));
+      await ctx.reply(t("analytics-marking-preview", { label: sampleLabel(template, t) }));
       return;
     }
   };
@@ -153,7 +153,7 @@ export function registerMarkingSettings(
       settings.requireErid
         ? ctx.t("analytics-marking-require-on")
         : ctx.t("analytics-marking-require-off"),
-      ctx.t("analytics-marking-preview", { label: sampleLabel(settings.adLabelTemplate) }),
+      ctx.t("analytics-marking-preview", { label: sampleLabel(settings.adLabelTemplate, ctx.t) }),
     ].join("\n");
     await showMenu(ctx, text, {
       inline_keyboard: [

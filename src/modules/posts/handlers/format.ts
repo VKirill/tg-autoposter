@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 
-/** `чт 26 нояб. 11:00` / `Thu 26 Nov 11:00` in the channel time zone. */
+/** `Thu 26 Nov 11:00` in the channel time zone (localized). */
 export function formatWhen(date: Date, locale: string, timezone: string): string {
   return DateTime.fromJSDate(date, { zone: timezone })
     .setLocale(locale)

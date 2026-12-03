@@ -17,6 +17,7 @@ import type { JobRegistration, SchedulerRegistration } from "../../infrastructur
 import type { Clock } from "../../shared/index.js";
 import { createAccessMiddleware, createUserMiddleware } from "./handlers/access.js";
 import { createBotSettingsComposer } from "./handlers/bot-settings.js";
+import { createHelpComposer } from "./handlers/help.js";
 import { createPreAccessComposer } from "./handlers/language.js";
 import { TENANTS_MENU_SECTIONS, createMainMenuComposer } from "./handlers/main-menu.js";
 import { createOnboardingComposer } from "./handlers/onboarding.js";
@@ -51,7 +52,7 @@ import {
   type TelegramUserService,
 } from "./services/telegram-user-service.js";
 
-export { BOT_COMMANDS, type BotCommandSpec } from "./models/bot-commands.js";
+export { ADMIN_COMMANDS, BOT_COMMANDS, type BotCommandSpec } from "./models/bot-commands.js";
 export { BOT_STATUSES, type BotStatus } from "./models/bot.js";
 export { decidePrimaryAccess, type PrimaryAccessDecision } from "./models/primary-access.js";
 export { MAIN_MENU_CALLBACK, renderMainMenu } from "./handlers/main-menu.js";
@@ -79,6 +80,8 @@ export interface TenantsConfig {
   readonly botToken: string | undefined;
   readonly adminTelegramIds: readonly number[];
   readonly sourceCodeUrl: string;
+  readonly supportUrl?: string | undefined;
+  readonly updatesChannelUrl?: string | undefined;
   readonly defaultLocale: Locale;
   readonly defaultTimezone: string;
 }
@@ -107,7 +110,7 @@ export interface TenantsModule {
   readonly access: AccessService;
   /** First: records the sender and applies the stored language. */
   readonly userMiddleware: MiddlewareFn<BotContext>;
-  /** Before the access check on every bot: `/lang` and the pasted-token guard. */
+  /** Before the access check on every bot: `/lang`, `/help` and the pasted-token guard. */
   readonly preAccessComposer: Composer<BotContext>;
   /** Installed on the primary bot only (`record.kind === "primary"`). */
   readonly onboardingComposer: Composer<BotContext>;
@@ -202,6 +205,21 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     }),
   );
 
+  const preAccessComposer = new Composer<BotContext>();
+  preAccessComposer.use(
+    createPreAccessComposer({ users, pendingInput, menuRegistry: deps.menuRegistry }),
+  );
+  preAccessComposer.use(
+    createHelpComposer({
+      instance,
+      config: {
+        supportUrl: config.supportUrl,
+        updatesChannelUrl: config.updatesChannelUrl,
+        sourceCodeUrl: config.sourceCodeUrl,
+      },
+    }),
+  );
+
   logger.debug(
     { hostedMode: config.hostedMode, updates: config.updates.mode },
     "tenants module ready",
@@ -212,7 +230,7 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     users,
     access,
     userMiddleware: createUserMiddleware(users),
-    preAccessComposer: createPreAccessComposer({ users, pendingInput }),
+    preAccessComposer,
     onboardingComposer: createOnboardingComposer({ config, instance, onboarding, pendingInput }),
     accessMiddleware: createAccessMiddleware({ access, instance, config }),
     composer,

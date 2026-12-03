@@ -182,6 +182,8 @@ export async function startWorker(
         botToken: config.botToken,
         adminTelegramIds: config.adminTelegramIds,
         sourceCodeUrl: config.sourceCodeUrl,
+        supportUrl: config.supportUrl,
+        updatesChannelUrl: config.updatesChannelUrl,
         defaultLocale: config.defaultLocale,
         defaultTimezone: config.defaultTimezone,
       },

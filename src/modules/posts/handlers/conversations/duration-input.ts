@@ -33,7 +33,7 @@ export interface DurationConversationDeps {
   readonly logger: Logger;
 }
 
-/** A custom unpin or delete duration such as `36ч` or `1д12ч` (up to 3 tries). */
+/** A custom unpin or delete duration such as `36h` or `1d12h` (up to 3 tries). */
 export function createDurationConversation(deps: DurationConversationDeps) {
   const log = deps.logger.child({ conversation: DURATION_CONVERSATION });
   return async function durationConversation(

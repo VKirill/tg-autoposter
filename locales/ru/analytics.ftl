@@ -136,3 +136,5 @@ analytics-daily-summary = ☀️ Сводка на { $date }
 analytics-summary-line = 📢 { $title }: 👥 { $members } ({ $delta }) · вчера опубликовано { $published } · сегодня в плане { $scheduled } · права { $rights }
 analytics-rights-ok = ✅
 analytics-rights-missing = ⚠️ нет: { $actions }
+analytics-marking-sample-legal-name = ООО «Ромашка»
+analytics-marking-sample-advertiser-name = Ромашка

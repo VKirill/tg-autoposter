@@ -27,7 +27,7 @@ type T = BotContext["t"];
 
 const settingsCb = (postNumber: number, arg: string) => encodeCallbackData("po", postNumber, arg);
 
-/** `12 ч`, `7 д`; the delete preset 2870 reads `48 ч (47:50)`. */
+/** `12 h`, `7 d`; the delete preset 2870 reads `48 h (47:50)`. */
 export function durationLabel(t: T, minutes: number): string {
   if (minutes === DELETE_WINDOW_MINUTES) return t("posts-duration-delete-48h");
   const { key, value } = formatDurationKey(minutes);

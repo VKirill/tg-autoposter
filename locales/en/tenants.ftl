@@ -10,8 +10,21 @@ tenants-error-primary-unavailable = The service's primary bot is unavailable. Tr
 
 tenants-cmd-start = Main menu
 tenants-cmd-bot = Bot settings
+tenants-cmd-newpost = New post
+tenants-cmd-schedule = Content plan
+tenants-cmd-notes = Notes
+tenants-cmd-channels = Channels
+tenants-cmd-addchannel = Connect a channel
+tenants-cmd-addgroup = Connect a group
+tenants-cmd-team = Team
+tenants-cmd-settings = Settings
+tenants-cmd-statistic = Statistics
+tenants-cmd-advertisers = Advertisers
+tenants-cmd-broadcast = Broadcast
 tenants-cmd-updatebot = Update the bot token
 tenants-cmd-lang = Language / Язык
+tenants-cmd-help = Help
+tenants-cmd-admin = Admin
 
 tenants-onboarding-guide =
     👋 Hi! I help run Telegram channels: I schedule, publish, pin and delete posts on time. It's free.
@@ -75,6 +88,34 @@ tenants-token-rotated = ✅ Token updated; the bot is working.
 tenants-token-use-updatebot = That looks like a bot token. I deleted the message. To change the token, use /updatebot.
 tenants-lang-choose = Choose a language:
 tenants-lang-set = Done, the language is English.
+tenants-lang-button-ru = 🇷🇺 Русский
+tenants-lang-button-en = 🇬🇧 English
+tenants-lang-auto = Automatic (Telegram language)
+
+tenants-help-text =
+    ℹ️ How to use the bot
+
+    Send the bot text, a photo, a video or an album: it saves a draft and offers a channel and time.
+
+    /newpost — new post
+    /schedule — content plan
+    /notes — notes and templates
+    /channels — channels and groups
+    /addchannel — connect a channel
+    /addgroup — connect a group or forum
+    /team — team
+    /settings — settings
+    /statistic — statistics
+    /advertisers — advertisers
+    /broadcast — broadcast to subscribers
+    /updatebot — update the bot token
+    /lang — language
+    /help — help
+tenants-help-admin-line = /admin — admin panel
+tenants-help-menu-button = ℹ️ Help
+tenants-help-button-support = 💬 Support
+tenants-help-button-updates = 📢 Service news
+tenants-help-button-source = ⭐ Source code
 
 tenants-notify-bot-revoked = ⚠️ The token of @{ $username } no longer works, so the bot is stopped. Send a new token from @BotFather here: tap /start → "🔑 Paste token".
 tenants-notify-managed-refreshed = The token of @{ $username } was revoked; I issued a new one. The bot keeps working.

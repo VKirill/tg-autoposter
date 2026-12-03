@@ -5,20 +5,25 @@ import {
   describeTelegramError,
   isBotTokenFormat,
   type BotContext,
+  type MenuRegistry,
   type PendingInputStore,
 } from "../../../infrastructure/telegram/index.js";
 import type { TelegramUserService } from "../services/telegram-user-service.js";
+import { renderMainMenu } from "./main-menu.js";
 
 export const ROTATE_TOKEN_INPUT = "rotate-token";
 
-const LANGUAGE_KEYBOARD: InlineKeyboardMarkup = {
-  inline_keyboard: [
-    [
-      { text: "🇷🇺 Русский", callback_data: "tn|lang|ru" },
-      { text: "🇬🇧 English", callback_data: "tn|lang|en" },
+function languageKeyboard(ctx: BotContext): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        { text: ctx.t("tenants-lang-button-ru"), callback_data: "tn|lang|ru" },
+        { text: ctx.t("tenants-lang-button-en"), callback_data: "tn|lang|en" },
+      ],
+      [{ text: ctx.t("tenants-lang-auto"), callback_data: "tn|lang|auto" }],
     ],
-  ],
-};
+  };
+}
 
 /**
  * Runs before the access check on every bot: `/lang` for everyone, and a guard
@@ -27,22 +32,24 @@ const LANGUAGE_KEYBOARD: InlineKeyboardMarkup = {
 export function createPreAccessComposer(deps: {
   readonly users: TelegramUserService;
   readonly pendingInput: PendingInputStore;
+  readonly menuRegistry: MenuRegistry;
 }): Composer<BotContext> {
-  const { users, pendingInput } = deps;
+  const { users, pendingInput, menuRegistry } = deps;
   const composer = new Composer<BotContext>();
 
   composer.command("lang", async (ctx) => {
-    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: LANGUAGE_KEYBOARD });
+    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: languageKeyboard(ctx) });
   });
 
   composer.callbackQuery("tn|lang", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: LANGUAGE_KEYBOARD });
+    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: languageKeyboard(ctx) });
   });
 
-  composer.callbackQuery(/^tn\|lang\|(ru|en)$/, async (ctx) => {
-    const locale = ctx.match[1] === "en" ? "en" : "ru";
-    await users.setLanguage(ctx.from.id, locale);
+  composer.callbackQuery(/^tn\|lang\|(ru|en|auto)$/, async (ctx) => {
+    const choice = ctx.match[1] === "auto" ? null : ctx.match[1] === "en" ? "en" : "ru";
+    await users.setLanguage(ctx.from.id, choice);
+    const locale = choice ?? (await users.getLocale(ctx.from.id, ctx.from.language_code));
     ctx.locale = locale;
     await ctx.answerCallbackQuery();
     try {
@@ -50,7 +57,16 @@ export function createPreAccessComposer(deps: {
     } catch (error) {
       ctx.log.debug({ telegram: describeTelegramError(error) }, "language message not edited");
     }
-    ctx.log.info({ telegramUserId: ctx.from.id, locale }, "language changed");
+    ctx.log.info({ telegramUserId: ctx.from.id, language: choice }, "language changed");
+    await renderMainMenu(ctx, menuRegistry, { edit: false });
+  });
+
+  composer.callbackQuery(/^tn\|lang\|.*$/, async (ctx) => {
+    await ctx.answerCallbackQuery({ text: ctx.t("common-error-generic") });
+    ctx.log.warn(
+      { botId: ctx.botRecord.id, telegramUserId: ctx.from.id },
+      "unknown language choice",
+    );
   });
 
   composer.chatType("private").on("message:text", async (ctx, next) => {

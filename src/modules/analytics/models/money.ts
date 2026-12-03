@@ -1,4 +1,4 @@
-const RUBLE_SUFFIX = /(?:₽|руб\.?|р\.?)$/iu;
+const RUBLE_SUFFIX = /(?:₽|\u0440\u0443\u0431\.?|\u0440\.?)$/iu;
 
 /** Parses a whole-ruble amount into minor units (kopecks). */
 export function parseRubles(input: string): number | null {

@@ -223,7 +223,7 @@ describe("main menu", () => {
     await bot.send(privateText(OWNER, "/start"));
     const [menu] = sent(fakeBot, OWNER);
     expect(menu?.text).toBe(en("tenants-menu-title", { username: "menu_bot" }));
-    expect(callbacks(menu)).toEqual(["x|first", "tn|bot", "tn|lang"]);
+    expect(callbacks(menu)).toEqual(["x|first", "tn|bot", "tn|lang", "help|0|0"]);
   });
 });
 
@@ -299,6 +299,11 @@ describe("bot settings", () => {
     expect(card?.text).toContain("@token_kind_bot");
     expect(callbacks(card)).toEqual(["tn|tok", "mm|home"]);
 
+    await token.bot.send(privateText(OWNER, "/settings"));
+    const settingsCard = sent(token.fakeBot, OWNER).at(-1);
+    expect(settingsCard?.text).toBe(card?.text);
+    expect(callbacks(settingsCard)).toEqual(["tn|tok", "mm|home"]);
+
     const managed = await connect(w, "managed_kind_bot", "managed");
     await managed.bot.send(privateText(OWNER, "/bot"));
     expect(callbacks(sent(managed.fakeBot, OWNER)[0])).toEqual(["tn|rot", "mm|home"]);
@@ -356,7 +361,11 @@ describe("/lang", () => {
     const w = await world();
     const { fakeBot, bot } = await connect(w, "lang_bot");
     await bot.send(privateText(OWNER, "/lang"));
-    expect(callbacks(sent(fakeBot, OWNER)[0])).toEqual(["tn|lang|ru", "tn|lang|en"]);
+    expect(callbacks(sent(fakeBot, OWNER)[0])).toEqual([
+      "tn|lang|ru",
+      "tn|lang|en",
+      "tn|lang|auto",
+    ]);
 
     await bot.send(callbackQuery(OWNER, "tn|lang|ru", { chatId: OWNER.id, messageId: 1 }));
     const edits = fake.calls({ method: "editMessageText", botId: fakeBot.id });

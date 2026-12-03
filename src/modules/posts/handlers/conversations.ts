@@ -37,7 +37,7 @@ export interface ConversationDeps {
   readonly slots: SlotService;
   readonly logger: Logger;
   readonly clock: Clock;
-  /** `🗓 /postN запланирован на …` text for a scheduled post. */
+  /** `🗓 /postN scheduled for …` text for a scheduled post. */
   scheduledText(
     locale: Locale,
     post: { number: number; publishAt: Date | null; channelId: string | null },

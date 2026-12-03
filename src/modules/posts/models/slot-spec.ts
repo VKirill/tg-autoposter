@@ -1,3 +1,4 @@
+// i18n-exempt: schedule parser keywords for Russian and English user input
 import { err, ok, type Result } from "../../../shared/index.js";
 import type { SlotProfile } from "./post-status.js";
 

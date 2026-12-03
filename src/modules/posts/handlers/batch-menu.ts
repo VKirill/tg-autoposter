@@ -25,7 +25,7 @@ const pageCb = (channelNo: number, page: number) =>
   encodeCallbackData("bm", channelNo, String(page));
 const actionCb = (channelNo: number, arg: string) => encodeCallbackData("ba", channelNo, arg);
 
-/** `+1 ч`, `−1 д`. */
+/** `+1 h`, `−1 d`. */
 export function shiftLabel(t: T, deltaMinutes: number): string {
   const sign = deltaMinutes < 0 ? "−" : "+";
   return sign + durationLabel(t, Math.abs(deltaMinutes));

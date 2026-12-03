@@ -136,3 +136,5 @@ analytics-daily-summary = ☀️ Summary for { $date }
 analytics-summary-line = 📢 { $title }: 👥 { $members } ({ $delta }) · published yesterday { $published } · planned today { $scheduled } · rights { $rights }
 analytics-rights-ok = ✅
 analytics-rights-missing = ⚠️ missing: { $actions }
+analytics-marking-sample-legal-name = Example LLC
+analytics-marking-sample-advertiser-name = Example

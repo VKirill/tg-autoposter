@@ -119,6 +119,7 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
   }
 
   composer.command("bot", showCard);
+  composer.command("settings", showCard);
   composer.callbackQuery(CALLBACKS.card, showCard);
   composer.command("updatebot", startUpdate);
   composer.callbackQuery(CALLBACKS.token, startUpdate);

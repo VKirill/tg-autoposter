@@ -24,7 +24,7 @@ export interface BatchShiftConversationArg {
   readonly role: TenantRole;
 }
 
-/** `+2ч`, `-1д`, `30мин` → signed minutes; a bare number means hours. */
+/** `+2h`, `-1d`, `30min` → signed minutes; a bare number means hours. */
 export function parseShiftMinutes(input: string): number | null {
   const match = /^\s*([+-]?)\s*(.+)$/.exec(input);
   if (!match) return null;

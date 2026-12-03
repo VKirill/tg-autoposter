@@ -3,7 +3,7 @@ import type { BotFullInfo } from "grammy/types";
 
 import type { SecretBox } from "../../../infrastructure/crypto/index.js";
 import type { Database, DbOrTx } from "../../../infrastructure/db/index.js";
-import type { I18n } from "../../../infrastructure/i18n/index.js";
+import { isLocale, type I18n, type Locale } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import {
   botIdFromToken,
@@ -16,6 +16,7 @@ import { systemClock, type Clock } from "../../../shared/index.js";
 import { decidePrimaryAccess } from "../models/primary-access.js";
 import { botRepository } from "../repositories/bot-repository.js";
 import { instanceSettingsRepository } from "../repositories/instance-settings-repository.js";
+import { telegramUserRepository } from "../repositories/telegram-user-repository.js";
 import { tenantRepository } from "../repositories/tenant-repository.js";
 import { INSTANCE_SETTING_KEYS, type BotRow } from "../schema.js";
 import { applyBotCommands, registerUpdates, type UpdatesTarget } from "./bot-registration.js";
@@ -144,6 +145,26 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
     return { row: { ...row, ...patch } as BotRow, tokenChanged };
   }
 
+  async function listAdminIds(): Promise<readonly number[]> {
+    const ids = new Set(adminIds);
+    const claimed = config.hostedMode ? null : await claimedOwnerId();
+    if (claimed !== null) ids.add(claimed);
+    return Object.freeze([...ids]);
+  }
+
+  /** The command-menu language of every admin: the /lang choice, else Telegram's language. */
+  async function adminCommandChats(): Promise<readonly { chatId: number; locale: Locale }[]> {
+    const chats: { chatId: number; locale: Locale }[] = [];
+    for (const telegramUserId of await listAdminIds()) {
+      const row = await telegramUserRepository.findById(db, telegramUserId);
+      const locale = isLocale(row?.language)
+        ? row.language
+        : i18n.negotiate(row?.languageCode ?? undefined);
+      chats.push({ chatId: telegramUserId, locale });
+    }
+    return chats;
+  }
+
   async function claimOwnership(userId: number): Promise<"claimed" | "already_owner" | "denied"> {
     if (config.hostedMode || adminIds.length > 0) return "denied";
     return db.transaction(async (tx) => {
@@ -228,7 +249,9 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
         log.info({ botId: row.id }, "primary webhook removed for polling");
       }
 
-      await applyBotCommands(api, i18n, log.child({ botId: row.id }));
+      await applyBotCommands(api, i18n, log.child({ botId: row.id }), {
+        adminChats: await adminCommandChats(),
+      });
       registry.invalidate(row.id);
 
       if (config.hostedMode) {
@@ -311,12 +334,7 @@ export function createInstanceService(deps: InstanceServiceDeps): InstanceServic
       return decision === "admin";
     },
 
-    async listInstanceAdminIds() {
-      const ids = new Set(adminIds);
-      const claimed = config.hostedMode ? null : await claimedOwnerId();
-      if (claimed !== null) ids.add(claimed);
-      return Object.freeze([...ids]);
-    },
+    listInstanceAdminIds: listAdminIds,
 
     async getPrimaryBot() {
       if (primaryCache !== undefined) return primaryCache;

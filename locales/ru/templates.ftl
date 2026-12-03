@@ -79,7 +79,6 @@ templates-card-hidden = Скрытый текст: { $clicks } нажатий, {
 templates-card-quiz = Викторина: { $total } ответов, верно { $correctPercent }%
 templates-card-quiz-option = { $index }. { $option } — { $count }
 
-templates-long-title = Подпись длиннее 1024 символов ({ $length }). Как опубликовать?
 templates-long-preview = 🖼 Картинка над текстом
 templates-long-rich = 📰 Расширенное сообщение
 templates-long-edit = ✏️ Сократить вручную

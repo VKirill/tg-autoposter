@@ -25,19 +25,34 @@ async function documentation(): Promise<string> {
 }
 
 describe("deploy and compose variables are documented", () => {
-  it("extracts the variables the deploy script and compose file use", async () => {
+  it("extracts the variables the deploy script and compose files use", async () => {
     const scriptVars = deployScriptVariables(await read("deploy/deploy.sh"));
     const composeVars = composeVariables(await read("docker/compose.yml"));
+    const selfhostComposeVars = composeVariables(await read("docker/compose.selfhost.yml"));
     expect(scriptVars).toEqual(
-      expect.arrayContaining(["APP_VERSION", "DEPLOY_DIR", "PUBLIC_URL", "READY_TIMEOUT_S"]),
+      expect.arrayContaining([
+        "APP_VERSION",
+        "DEPLOY_DIR",
+        "PUBLIC_URL",
+        "READY_TIMEOUT_S",
+        "COMPOSE_PROJECT",
+        "HTTP_HOST_PORT",
+        "IMAGE_NAME",
+      ]),
     );
-    expect(composeVars).toEqual(expect.arrayContaining(["IMAGE_TAG", "HTTP_HOST_PORT"]));
+    expect(composeVars).toEqual(
+      expect.arrayContaining(["IMAGE_NAME", "IMAGE_TAG", "HTTP_HOST_PORT"]),
+    );
+    expect(selfhostComposeVars).toEqual(
+      expect.arrayContaining(["TG_AUTOPOSTER_VERSION", "DOMAIN", "POSTGRES_PASSWORD"]),
+    );
   });
 
   it("names every variable somewhere in README.md or docs/", async () => {
     const used = new Set([
       ...deployScriptVariables(await read("deploy/deploy.sh")),
       ...composeVariables(await read("docker/compose.yml")),
+      ...composeVariables(await read("docker/compose.selfhost.yml")),
     ]);
     const docs = await documentation();
     const missing = [...used].filter((name) => !new RegExp(`\\b${name}\\b`).test(docs)).sort();

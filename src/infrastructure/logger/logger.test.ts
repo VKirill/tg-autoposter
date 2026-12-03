@@ -79,10 +79,73 @@ describe("createLogger", () => {
     });
   });
 
+  it("redacts integration secrets at the top level and one level deep", () => {
+    const { logger, lines } = captureLogger();
+    const keys = [
+      "webhookSecret",
+      "secretToken",
+      "encryptedToken",
+      "apiKey",
+      "notionToken",
+      "privateKey",
+      "private_key",
+      "access_token",
+      "session",
+      "serviceAccount",
+      "prompt",
+      "completion",
+      "llmApiKey",
+      "apiHash",
+      "telegramApiHash",
+      "mtprotoSession",
+    ];
+    logger.info(
+      {
+        ...Object.fromEntries(keys.map((key) => [key, SECRET])),
+        nested: Object.fromEntries(keys.map((key) => [key, SECRET])),
+      },
+      "secrets",
+    );
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+    for (const key of keys) {
+      expect(lines[0]?.[key], key).toBe(REDACTED);
+      expect((lines[0]?.nested as Record<string, unknown>)[key], key).toBe(REDACTED);
+    }
+  });
+
+  it("redacts prompts and completions", () => {
+    const { logger, lines } = captureLogger();
+    logger.info({ prompt: "x", req: { completion: "y" } }, "llm");
+    expect(lines[0]?.prompt).toBe(REDACTED);
+    expect((lines[0]?.req as Record<string, unknown>).completion).toBe(REDACTED);
+    expect(JSON.stringify(lines)).not.toContain('"x"');
+    expect(JSON.stringify(lines)).not.toContain('"y"');
+  });
+
   it("serializes errors under err", () => {
     const { logger, lines } = captureLogger();
     logger.error({ err: new Error("boom") }, "failed");
     expect(lines[0]?.err).toMatchObject({ type: "Error", message: "boom" });
+  });
+
+  it("drops Bot API request payloads from errors, also in causes", () => {
+    const { logger, lines } = captureLogger();
+    const post = "Secret post body";
+    class GrammyError extends Error {
+      readonly method = "sendMessage";
+      readonly error_code = 500;
+      readonly payload = { chat_id: -100, text: post, caption: post };
+    }
+    const outer = new Error("wrapped", { cause: new GrammyError("Call failed") });
+    logger.warn({ err: new GrammyError("Call failed") }, "job failed");
+    logger.warn({ err: outer }, "job failed");
+
+    expect(JSON.stringify(lines)).not.toContain(post);
+    expect(lines[0]?.err).toMatchObject({
+      method: "sendMessage",
+      error_code: 500,
+      payload: REDACTED,
+    });
   });
 });
 
@@ -103,5 +166,9 @@ describe("redactUrl", () => {
     expect(redactUrl("/readyz?verbose=1")).toBe("/readyz");
     expect(redactUrl(`/webhook/42/${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
     expect(redactUrl(`/webhook/42/${SECRET}?token=${SECRET}`)).toBe(`/webhook/42/${REDACTED}`);
+    const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(redactUrl(`/webhook/${uuid}/${SECRET}?x=1`)).toBe(`/webhook/${uuid}/${REDACTED}`);
+    expect(redactUrl("/m/secret-token")).toBe(`/m/${REDACTED}`);
+    expect(redactUrl("/m/secret-token?download=1")).toBe(`/m/${REDACTED}`);
   });
 });

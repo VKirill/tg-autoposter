@@ -3,7 +3,14 @@ name: Deploy
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Deployment environment
+        type: choice
+        options: [staging, production]
+        default: staging
 
 permissions:
   contents: read
@@ -18,14 +25,37 @@ jobs:
     name: CI
     uses: ./.github/workflows/ci.yml
 
-  deploy:
+  deploy-staging:
     name: Deploy to OVH staging
     needs: ci
     # Only main of this repository ever reaches the self-hosted runner.
-    if: github.repository == 'VKirill/tg-autoposter' && github.ref == 'refs/heads/main'
+    if: github.repository == 'VKirill/tg-autoposter' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.environment == 'staging')
     runs-on: [self-hosted, ovh-linux, tg-autoposter]
     environment:
       name: staging
+      url: https://stage.tg.vechkasov.ru/healthz
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Deploy
+        run: bash deploy/deploy.sh
+        env:
+          APP_VERSION: ${{ github.sha }}
+          DEPLOY_DIR: /home/ubuntu/apps/tools/tg-autoposter-staging
+          PUBLIC_URL: https://stage.tg.vechkasov.ru
+          COMPOSE_PROJECT: tg-autoposter-staging
+          HTTP_HOST_PORT: "3461"
+
+  deploy-production:
+    name: Deploy to OVH production
+    needs: ci
+    # Production is manual from main or automatic from a release tag.
+    if: github.repository == 'VKirill/tg-autoposter' && ((github.event_name == 'workflow_dispatch' && inputs.environment == 'production' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+    runs-on: [self-hosted, ovh-linux, tg-autoposter]
+    environment:
+      name: production
       url: https://tg.vechkasov.ru/healthz
     timeout-minutes: 20
     steps:
@@ -38,3 +68,5 @@ jobs:
           APP_VERSION: ${{ github.sha }}
           DEPLOY_DIR: /home/ubuntu/apps/tools/tg-autoposter
           PUBLIC_URL: https://tg.vechkasov.ru
+          COMPOSE_PROJECT: tg-autoposter
+          HTTP_HOST_PORT: "3460"

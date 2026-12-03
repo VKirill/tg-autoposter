@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Staging deploy on OVH, run by the self-hosted runner from .github/workflows/deploy.yml.
+# Staging/production deploy on OVH, run by the self-hosted runner from .github/workflows/deploy.yml.
 # Syncs the checkout, builds the image, starts the stack (migrate runs first), checks
 # health locally and through Angie, and rolls back to the previous image on failure.
 set -euo pipefail
@@ -8,18 +8,28 @@ APP_VERSION="${APP_VERSION:?APP_VERSION (git SHA) is required}"
 DEPLOY_DIR="${DEPLOY_DIR:-/home/ubuntu/apps/tools/tg-autoposter}"
 PUBLIC_URL="${PUBLIC_URL:-https://tg.vechkasov.ru}"
 READY_TIMEOUT_S="${READY_TIMEOUT_S:-60}"
-IMAGE=tg-autoposter-app
+COMPOSE_PROJECT="${COMPOSE_PROJECT:-tg-autoposter}"
+HTTP_HOST_PORT="${HTTP_HOST_PORT:-}"
+IMAGE_NAME="${IMAGE_NAME:-${COMPOSE_PROJECT}-app}"
+IMAGE="$IMAGE_NAME"
+export IMAGE_NAME
 SOURCE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 log() { printf '%s [deploy] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
 compose() {
-  docker compose -p tg-autoposter -f docker/compose.yml --env-file .env "$@"
+  HTTP_HOST_PORT="$(host_port)"
+  export HTTP_HOST_PORT
+  docker compose -p "$COMPOSE_PROJECT" -f docker/compose.yml --env-file .env "$@"
 }
 
 host_port() {
+  if [[ -n "$HTTP_HOST_PORT" ]]; then
+    printf '%s' "$HTTP_HOST_PORT"
+    return
+  fi
   local port
-  port=$(grep -E '^HTTP_HOST_PORT=' .env | tail -n 1 | cut -d= -f2- || true)
+  port=$(grep -E '^HTTP_HOST_PORT=' "$DEPLOY_DIR/.env" 2> /dev/null | tail -n 1 | cut -d= -f2- || true)
   printf '%s' "${port:-3460}"
 }
 
@@ -77,9 +87,9 @@ fail() {
   exit 1
 }
 
-log "deploying version $APP_VERSION to $DEPLOY_DIR"
+log "deploying version $APP_VERSION to $DEPLOY_DIR (project $COMPOSE_PROJECT, port $(host_port))"
 [[ -f "$DEPLOY_DIR/.env" ]] || {
-  log "missing $DEPLOY_DIR/.env (restore it from bb env-catalog TG_AUTOPOSTER_STAGING_ENV)"
+  log "missing $DEPLOY_DIR/.env (restore it from bb env-catalog: TG_AUTOPOSTER_STAGING_ENV or TG_AUTOPOSTER_PRODUCTION_ENV)"
   exit 1
 }
 

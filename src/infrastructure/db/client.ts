@@ -8,6 +8,10 @@ import * as schema from "./schema.js";
 
 export type Schema = typeof schema;
 export type Database = PostgresJsDatabase<Schema>;
+/** The transaction handle passed to `db.transaction(async (tx) => …)`. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** Repositories accept either the pool-backed database or an open transaction. */
+export type DbOrTx = Database | Transaction;
 
 export interface DatabaseOptions {
   readonly url: string;
@@ -49,7 +53,7 @@ export function createDatabase(options: DatabaseOptions): DatabaseHandle {
     onnotice: (notice) => logger.debug({ code: notice.code }, "postgres notice"),
     connection: { application_name: "tg-autoposter" },
   });
-  const db = drizzle({ client: sql, schema });
+  const db = drizzle({ client: sql, schema, casing: "snake_case" });
 
   logger.debug({ ...target, ...settings }, "db pool configured");
 

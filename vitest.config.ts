@@ -11,8 +11,12 @@ export default defineConfig({
           name: "unit",
           include: [
             "src/**/*.test.ts",
+            "scripts/**/*.test.ts",
             "test/architecture-boundaries.test.ts",
             "test/deploy-docs.test.ts",
+            "test/docs-links.test.ts",
+            "test/env-docs.test.ts",
+            "test/self-host-package.test.ts",
           ],
           environment: "node",
           env,
@@ -22,7 +26,13 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["test/**/*.test.ts"],
-          exclude: ["test/architecture-boundaries.test.ts", "test/deploy-docs.test.ts"],
+          exclude: [
+            "test/architecture-boundaries.test.ts",
+            "test/deploy-docs.test.ts",
+            "test/docs-links.test.ts",
+            "test/env-docs.test.ts",
+            "test/self-host-package.test.ts",
+          ],
           environment: "node",
           env,
           globalSetup: ["test/setup/services.ts"],

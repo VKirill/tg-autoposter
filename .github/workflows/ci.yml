@@ -47,6 +47,8 @@ jobs:
       DATABASE_URL: postgres://tg_autoposter:tg_autoposter@127.0.0.1:5433/tg_autoposter
       REDIS_URL: redis://127.0.0.1:6380
       LOG_LEVEL: info
+      # Test-only key (32 bytes of 0x01); production keys live in bb env-catalog.
+      ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,6 +62,12 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm format:check
+      - name: Install media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - run: pnpm test:unit
       - run: pnpm test:integration
 
@@ -72,11 +80,23 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate Compose files
+        env:
+          INIT_BOT_TOKEN: "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefgh"
+          INIT_DOMAIN: example.com
         run: |
           cp .env.example .env
           docker compose -f docker/compose.yml --env-file .env config --quiet
           docker compose -f docker/compose.yml --env-file .env --profile local-bot-api config --quiet
           docker compose -f docker/compose.dev.yml config --quiet
+          mkdir -p /tmp/selfhost
+          bash scripts/init-env.sh --non-interactive --output /tmp/selfhost/.env
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml config --quiet
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml --profile https config --quiet
+          docker compose --project-directory /tmp/selfhost -f docker/compose.selfhost.yml --profile local-bot-api config --quiet
       - uses: docker/setup-buildx-action@v4
       - name: Build image
         run: docker build -f docker/Dockerfile --build-arg APP_VERSION=${{ github.sha }} -t tg-autoposter-app:ci .
+      - name: Smoke-test media tools in the image
+        run: |
+          docker run --rm --entrypoint ffmpeg tg-autoposter-app:ci -version
+          docker run --rm tg-autoposter-app:ci node -e "import('sharp').then((m) => console.log(m.default.versions.vips))"

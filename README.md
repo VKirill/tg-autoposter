@@ -1,12 +1,38 @@
 # TG Autoposter
 
-> Multi-tenant Telegram autoposting: connect your own bot, and the service schedules, publishes, pins, unpins and deletes posts in your channels, groups and forums.
+Open-source Telegram autoposting service: connect your own bot, then schedule, publish, pin, unpin and auto-delete posts in channels, groups and forums.
 
-Every user creates a bot in @BotFather (or lets the service create a managed bot), adds it as an admin to their chats and sends content to it. One backend runs all tenant bots through per-bot webhooks; background workers do the time-based work.
+## What it does
 
-**Status: Foundation.** The project scaffold, data layer, queues, health checks, tests, CI and staging deploy are in place. Bot onboarding and posting features arrive in the next milestones.
+- Schedules posts from text, media, documents and albums into a content plan or a per-channel slot grid
+- Pins and unpins posts, deletes them inside Telegram's 48-hour window, and reminds editors when manual deletion is needed
+- Applies channel templates: signatures, URL and comment buttons, reactions, hidden continuations and quizzes
+- Adds watermarks to photos, videos and albums, and turns photo albums into slideshow videos
+- Tracks advertising posts, advertisers, income, clicks, reactions, channel growth and post statistics
+- Handles join requests, welcome messages, subscriber lists and scheduled broadcasts
+- Assists with text through DeepSeek: captions, headlines and generation
+- Syncs schedules with Google Calendar and Google Sheets, and imports content from Notion pages or Telegram archives
+- Runs in Russian and English, either as the owner's hosted multi-tenant service or as a private self-hosted instance
 
-## Quick Start
+## Use the hosted bot
+
+The owner's hosted instance is free: open [@vechkasov_post_bot](https://t.me/vechkasov_post_bot), send `/start`, connect your own bot with the managed-bot button or a @BotFather token, and add that bot as an administrator to your channels. Production runs at `tg.vechkasov.ru`, with a bot-less staging instance at `stage.tg.vechkasov.ru`; see [Deployment](docs/deployment.md).
+
+## Self-host
+
+Anyone with a Linux server, Docker and one bot token can run a private instance in about five minutes. Long polling works without a domain; the optional Caddy profile provides automatic HTTPS.
+
+```bash
+mkdir tg-autoposter && cd tg-autoposter
+curl -fsSLo compose.selfhost.yml https://raw.githubusercontent.com/VKirill/tg-autoposter/main/docker/compose.selfhost.yml
+curl -fsSLo init-env.sh https://raw.githubusercontent.com/VKirill/tg-autoposter/main/scripts/init-env.sh
+bash init-env.sh
+docker compose -f compose.selfhost.yml up -d
+```
+
+Read the full guide: [Self-hosting](docs/self-hosting.md).
+
+## Development quick start
 
 Requires Node.js 24, pnpm 11 and Docker.
 
@@ -26,15 +52,6 @@ curl -s localhost:3000/healthz   # {"status":"ok","version":"dev"}
 curl -s localhost:3000/readyz    # {"status":"ok","version":"dev","checks":{"postgres":"ok","redis":"ok"}}
 ```
 
-## Key Features
-
-- **One codebase, three processes** — webhook server, worker and one-shot migrate, built from one Docker image
-- **Typed configuration** — environment validated with zod at startup; errors name keys, never values
-- **Structured logs** — pino JSON with redaction of bot tokens, `initData`, post text and payment data
-- **Reliable jobs** — BullMQ on Redis with retries, exponential backoff and graceful shutdown
-- **Enforced architecture** — ESLint rules block imports that cross module boundaries
-- **Health endpoints** — `/healthz` for liveness, `/readyz` checks Postgres and Redis
-
 ## Commands
 
 | Command                                        | What it does                                       |
@@ -48,28 +65,20 @@ curl -s localhost:3000/readyz    # {"status":"ok","version":"dev","checks":{"pos
 | `pnpm test:unit`                               | Unit and architecture boundary tests               |
 | `pnpm test:integration`                        | Tests against real Postgres and Redis              |
 
-## Health Endpoints
-
-| Endpoint       | Meaning                                                     | Codes      |
-| -------------- | ----------------------------------------------------------- | ---------- |
-| `GET /healthz` | The process is up; returns `version` (git SHA in Docker)    | 200        |
-| `GET /readyz`  | Postgres and Redis answer within 2 s; per-dependency status | 200 or 503 |
-
-Staging: [https://tg.vechkasov.ru/healthz](https://tg.vechkasov.ru/healthz).
-
-## Tech Stack
-
-TypeScript on Node.js 24 · Fastify · grammY (next milestone) · PostgreSQL 17 with Drizzle ORM · BullMQ on Redis 7 · pino · Vitest · Docker Compose · Angie · GitHub Actions.
-
----
-
 ## Documentation
 
-| Guide                              | Description                                               |
-| ---------------------------------- | --------------------------------------------------------- |
-| [Development](docs/development.md) | Environment variables, logging, tests, architecture rules |
-| [Deployment](docs/deployment.md)   | Docker image, OVH staging, CI/CD, rollback                |
+| Guide                                | Description                                               |
+| ------------------------------------ | --------------------------------------------------------- |
+| [Development](docs/development.md)   | Environment variables, logging, tests, architecture rules |
+| [Deployment](docs/deployment.md)     | Docker image, OVH environments, CI/CD, rollback           |
+| [Self-hosting](docs/self-hosting.md) | One-token install, HTTPS, updates, backups                |
+| [User guide](docs/user-guide.md)     | Bot commands and posting workflows                        |
+| [Load testing](docs/load-testing.md) | Load-test method, targets and results                     |
+
+## Tech stack
+
+TypeScript on Node.js 24 · grammY · Fastify · PostgreSQL 17 with Drizzle ORM · BullMQ on Redis 7 · Fluent · pino · Vitest · Docker Compose · GitHub Actions.
 
 ## License
 
-Not licensed for reuse yet (`UNLICENSED`).
+[MIT](LICENSE) © 2026 Kirill Vechkasov.

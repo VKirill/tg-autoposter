@@ -1,0 +1,60 @@
+audience-card-button = 👥 Join requests & welcomes
+audience-screen = Channel “{ $title }”
+    Requests: { $requested } · Members: { $members } · Reachable: { $reachable } · Blocked the bot: { $blocked }
+audience-auto-approve-on = ✅ Auto-approve requests
+audience-auto-approve-off = ☑️ Auto-approve off
+audience-approve-delay = Approval delay: { $delay }
+audience-delay-none = immediately
+audience-delay-seconds = { $value } s
+audience-delay-minutes = { $value } min
+audience-welcome-on = ✅ Welcome messages
+audience-welcome-off = ☑️ Welcome messages off
+audience-start-button-on = ✅ “Open bot” button
+audience-start-button-off = ☑️ No “Open bot” button
+audience-welcome-list = Welcome messages ({ $count } of 5):
+audience-welcome-item = { $position }. after { $delay }
+audience-welcome-add = ➕ Welcome message
+audience-welcome-send-prompt = Send the welcome message: text or one photo/video with a caption.
+audience-welcome-delay-prompt = When to send it after the request?
+audience-welcome-saved = Welcome message { $position } saved.
+audience-welcome-limit = You can add at most { $max } welcome messages.
+audience-welcome-empty = Add at least one welcome message first.
+audience-welcome-album-unsupported = Albums are not supported in welcome messages: send one message.
+audience-welcome-open-bot = ▶️ Open the bot
+audience-welcome-delete-confirm = Delete welcome message { $position }?
+audience-welcome-preview = 👁 Preview
+audience-welcome-delete = 🗑 Delete
+audience-welcome-delay = ⏱ Delay: { $delay }
+audience-rights-missing = The bot lacks rights in the channel: { $rights }.
+audience-rights-warning = ⚠️ “{ $title }”: the bot cannot approve requests — missing “Invite users” right.
+audience-start-subscribed = Done! The bot can now send you news from “{ $title }”.
+audience-menu-broadcasts = 📣 Broadcasts
+audience-broadcast-list = Broadcasts:
+audience-broadcast-list-item = #{ $number } · { $status } · { $sent }/{ $total }
+audience-broadcast-new = ➕ New broadcast
+audience-broadcast-send-content = Send the message to broadcast.
+audience-broadcast-album-unsupported = Albums are not supported in broadcasts: send one message.
+audience-broadcast-choose-channels = Who gets it? Subscribers of the selected channels: { $count }.
+audience-broadcast-empty = The selected channels have no subscribers the bot can message.
+audience-broadcast-choose-time = When to send? Tap “Now” or type a date such as “26.11 11:00”.
+audience-broadcast-now = 🚀 Now
+audience-broadcast-confirm = Broadcast #{ $number }: { $count } recipients, { $when }. Start?
+audience-broadcast-scheduled = 🗓 Broadcast #{ $number } scheduled for { $when }.
+audience-broadcast-time-past = That time has passed. Choose a future time.
+audience-broadcast-progress = 📣 Broadcast #{ $number }: { $processed } of { $total } ({ $percent }%)
+audience-broadcast-report = ✅ Broadcast #{ $number } finished in { $duration }.
+    Delivered: { $sent } · Blocked the bot: { $blocked } · Unreachable: { $unreachable } · Errors: { $failed } · Unknown: { $unknown }
+audience-broadcast-cancel = ⏹ Stop
+audience-broadcast-cancel-confirm = Stop broadcast #{ $number }?
+audience-broadcast-cancelled = ⏹ Broadcast #{ $number } stopped: { $sent } sent.
+audience-broadcast-failed = ❌ Broadcast #{ $number } stopped by an error. Sent: { $sent }.
+audience-broadcast-status-draft = draft
+audience-broadcast-status-scheduled = scheduled
+audience-broadcast-status-sending = sending
+audience-broadcast-status-done = done
+audience-broadcast-status-cancelled = stopped
+audience-broadcast-status-failed = failed
+audience-broadcast-card = Broadcast #{ $number }
+    Status: { $status }
+    Sent: { $sent }/{ $total }
+    Time: { $when }

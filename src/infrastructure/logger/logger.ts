@@ -33,17 +33,76 @@ export const REDACT_PATHS = [
   "*.secret",
   "password",
   "*.password",
+  "webhookSecret",
+  "*.webhookSecret",
+  "secretToken",
+  "*.secretToken",
+  "encryptedToken",
+  "*.encryptedToken",
+  "apiKey",
+  "*.apiKey",
+  "apiHash",
+  "*.apiHash",
+  "telegramApiHash",
+  "*.telegramApiHash",
+  "mtprotoSession",
+  "*.mtprotoSession",
+  "notionToken",
+  "*.notionToken",
+  "privateKey",
+  "*.privateKey",
+  "private_key",
+  "*.private_key",
+  "access_token",
+  "*.access_token",
+  "session",
+  "*.session",
+  "serviceAccount",
+  "*.serviceAccount",
+  "prompt",
+  "*.prompt",
+  "completion",
+  "*.completion",
+  "llmApiKey",
+  "*.llmApiKey",
 ] as const;
 
 const QUERY_PATTERN = /\?.*$/s;
 const WEBHOOK_SECRET_PATTERN = /^(\/webhook\/[^/]+\/)[^/?#]+/;
+const MEDIA_TOKEN_PATTERN = /^(\/m\/)[^/?#]+/;
 
 /**
- * Removes the query string and the webhook secret path segment from a URL path,
- * so request logs never carry secrets.
+ * Removes the query string and secret path segments (webhook secrets, media
+ * preview tokens) from a URL path, so request logs never carry secrets.
  */
 export function redactUrl(url: string): string {
-  return url.replace(QUERY_PATTERN, "").replace(WEBHOOK_SECRET_PATTERN, `$1${REDACTED}`);
+  return url
+    .replace(QUERY_PATTERN, "")
+    .replace(WEBHOOK_SECRET_PATTERN, `$1${REDACTED}`)
+    .replace(MEDIA_TOKEN_PATTERN, `$1${REDACTED}`);
+}
+
+/**
+ * Error fields that carry request data. grammY's `GrammyError.payload` holds
+ * the whole Bot API request (post text, captions, media), so it never reaches logs.
+ */
+export const DROPPED_ERROR_FIELDS = ["payload"] as const;
+
+/** `stdSerializers.err` without request payloads, also for `cause` chains. */
+export function serializeError(error: unknown): unknown {
+  const serialized = stdSerializers.err(error as Error) as unknown;
+  return stripErrorFields(serialized, 0);
+}
+
+function stripErrorFields(value: unknown, depth: number): unknown {
+  if (depth > 5 || value === null || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  for (const field of DROPPED_ERROR_FIELDS) {
+    if (field in record) record[field] = REDACTED;
+  }
+  if ("cause" in record) record.cause = stripErrorFields(record.cause, depth + 1);
+  if ("error" in record) record.error = stripErrorFields(record.error, depth + 1);
+  return record;
 }
 
 export interface CreateLoggerOptions {
@@ -60,7 +119,7 @@ export function createLogger(options: CreateLoggerOptions): Logger {
     base: { service: SERVICE_NAME, version: options.version },
     timestamp: stdTimeFunctions.isoTime,
     redact: { paths: [...REDACT_PATHS], censor: REDACTED },
-    serializers: { err: stdSerializers.err, error: stdSerializers.err },
+    serializers: { err: serializeError, error: serializeError },
   };
 
   if (options.pretty && !options.destination) {

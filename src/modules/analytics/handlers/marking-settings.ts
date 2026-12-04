@@ -3,7 +3,13 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext, type TenantRole } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView } from "../../channels/index.js";
 import { renderAdLabel, validateLabelTemplate } from "../models/ad-label.js";
@@ -91,16 +97,24 @@ export function createLabelTemplateConversation(deps: MarkingSettingsDeps) {
     const tenant = actorOf(arg);
     await ctx.reply(t("analytics-marking-ask-template"), {
       reply_markup: {
-        inline_keyboard: [[{ text: t("common-btn-cancel"), callback_data: MK_CANCEL }]],
+        inline_keyboard: [cancelRow(t, MK_CANCEL)],
       },
     });
     for (;;) {
-      const input = await conversation.waitUntil(isWizardUpdate);
+      const input = await conversation.waitUntil(isWizardUpdate, {
+        otherwise: answerStaleCallback,
+      });
       const data = input.callbackQuery?.data;
       if (input.callbackQuery) await input.answerCallbackQuery();
       if (input.message?.text === "/cancel") return;
       if (data === MK_CANCEL) {
-        await ctx.reply(t("common-cancelled"));
+        ctx.log.debug(
+          { screen: "label-template", origin: `marking-channel:${arg.channelNo}` },
+          "analytics dialog cancelled",
+        );
+        await ctx.reply(t("common-cancelled"), {
+          reply_markup: { inline_keyboard: [backRow(t, cb(arg.channelNo, "c"))] },
+        });
         return;
       }
       const template = input.message?.text?.trim();
@@ -185,6 +199,7 @@ export function registerMarkingSettings(
     const action = ctx.match[2] ?? "";
     if (number === 0 && action === "l") {
       await ctx.answerCallbackQuery();
+      ctx.log.debug({ screen: "marking-list", origin: "marking-channel" }, "analytics back");
       await renderChannelList(ctx, tenant);
       return;
     }

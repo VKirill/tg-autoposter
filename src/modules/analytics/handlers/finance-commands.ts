@@ -4,7 +4,13 @@ import type { InlineKeyboardButton } from "grammy/types";
 import { DateTime } from "luxon";
 
 import type { I18n, I18nParams, Locale } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import {
   encodeCallbackData,
   systemClock,
@@ -26,6 +32,28 @@ import type { FinanceService } from "../services/finance-service.js";
 export const FINANCE_ENTRY_CONVERSATION = "analytics-finance-entry";
 const FE_CALLBACK = /^fe\|([^|]+)\|(.+)$/;
 const FE_CANCEL = "fe|0|cx";
+
+interface EntryNavigation {
+  readonly channelNo: number;
+  readonly month: string;
+}
+
+function parseEntryAction(
+  action: string,
+): ({ readonly kind: "d" | "dy" } & Partial<EntryNavigation>) | null {
+  const match = /^(dy?)(?:\.(\d+)\.(\d{6}))?$/.exec(action);
+  if (!match) return null;
+  return {
+    kind: match[1] as "d" | "dy",
+    ...(match[2] ? { channelNo: Number(match[2]) } : {}),
+    ...(match[3] ? { month: match[3] } : {}),
+  };
+}
+
+function entryMonth(date: string): string | undefined {
+  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(date);
+  return match ? `${match[1]}${match[2]}` : undefined;
+}
 
 export interface FinanceEntryConversationArg {
   readonly locale: string;
@@ -103,6 +131,13 @@ export function createFinanceEntryConversation(deps: FinanceCommandsDeps) {
       deps.i18n.defaultLocale) as Locale;
     const t: T = (key, params) => deps.i18n.t(locale, key, params);
     const tenant = actorOf(arg);
+    const cancelKeyboard = { inline_keyboard: [mainMenuRow(t)] };
+
+    async function cancelDialog(input: BotConversationContext, screen: string): Promise<void> {
+      if (input.callbackQuery) await input.answerCallbackQuery();
+      ctx.log.debug({ screen, origin: "finance-command" }, "analytics dialog cancelled");
+      await ctx.reply(t("common-cancelled"), { reply_markup: cancelKeyboard });
+    }
 
     async function readEntry(): Promise<ParsedFinanceEntry | null> {
       let text = arg.initialText.trim();
@@ -112,11 +147,15 @@ export function createFinanceEntryConversation(deps: FinanceCommandsDeps) {
             inline_keyboard: [[{ text: t("common-btn-cancel"), callback_data: FE_CANCEL }]],
           },
         });
-        const input = await conversation.waitUntil(isWizardUpdate);
-        if (input.callbackQuery) await input.answerCallbackQuery();
-        if (input.message?.text === "/cancel" || input.callbackQuery?.data === FE_CANCEL) {
+        const input = await conversation.waitUntil(isWizardUpdate, {
+          otherwise: answerStaleCallback,
+        });
+        if (input.message?.text === "/cancel") return null;
+        if (input.callbackQuery?.data === FE_CANCEL) {
+          await cancelDialog(input, "finance-amount");
           return null;
         }
+        if (input.callbackQuery) await input.answerCallbackQuery();
         text = input.message?.text?.trim() ?? "";
       }
       const parsed = parseFinanceEntry(text);
@@ -136,14 +175,16 @@ export function createFinanceEntryConversation(deps: FinanceCommandsDeps) {
       deps.channels.listChannelsWithPermission(tenant, "manage_ads"),
     );
     for (;;) {
-      const input = await conversation.waitUntil(isWizardUpdate);
+      const input = await conversation.waitUntil(isWizardUpdate, {
+        otherwise: answerStaleCallback,
+      });
       const data = input.callbackQuery?.data ?? "";
-      if (input.callbackQuery) await input.answerCallbackQuery();
       if (input.message?.text === "/cancel") return;
       if (data === FE_CANCEL) {
-        await ctx.reply(t("common-cancelled"));
+        await cancelDialog(input, category ? "finance-channel" : "finance-category");
         return;
       }
+      if (input.callbackQuery) await input.answerCallbackQuery();
       if (!category) {
         const match = /^fe\|0\|cat\.([a-z_]+)$/.exec(data);
         if (!match || !categoriesOf(arg.kind).includes(match[1] as string)) continue;
@@ -241,7 +282,8 @@ export function registerFinanceCommands(
       return;
     }
     const number = Number(id);
-    if (!Number.isInteger(number) || (action !== "d" && action !== "dy")) return next();
+    const parsedAction = parseEntryAction(action);
+    if (!Number.isInteger(number) || !parsedAction) return next();
     const entry = await deps.finance.get(tenant.tenantId, number);
     if (entry) {
       const permitted = await deps.channels.requirePermission(
@@ -257,14 +299,28 @@ export function registerFinanceCommands(
         return;
       }
     }
-    if (action === "d") {
+    const entryChannel = entry ? await deps.channels.getChannel(tenant, entry.channelId) : null;
+    const channelNo = parsedAction.channelNo ?? entryChannel?.number;
+    const month = parsedAction.month ?? (entry ? entryMonth(entry.date) : undefined);
+    const navigation: EntryNavigation | null =
+      channelNo !== undefined && month ? { channelNo, month } : null;
+    const entriesBack = navigation
+      ? backRow(ctx.t, encodeCallbackData("st", navigation.channelNo, `f.${navigation.month}`))
+      : mainMenuRow(ctx.t);
+    if (parsedAction.kind === "d") {
       await ctx.answerCallbackQuery();
+      const yesAction = navigation ? `dy.${navigation.channelNo}.${navigation.month}` : "dy";
       await showText(ctx, ctx.t("analytics-entry-delete-confirm", { number }), [
         [
-          { text: ctx.t("common-btn-yes"), callback_data: encodeCallbackData("fe", number, "dy") },
+          {
+            text: ctx.t("common-btn-yes"),
+            callback_data: encodeCallbackData("fe", number, yesAction),
+          },
           {
             text: ctx.t("common-btn-no"),
-            callback_data: encodeCallbackData("st", 0, "h"),
+            callback_data: navigation
+              ? encodeCallbackData("st", navigation.channelNo, `f.${navigation.month}`)
+              : encodeCallbackData("st", 0, "h"),
           },
         ],
       ]);
@@ -279,6 +335,6 @@ export function registerFinanceCommands(
       return;
     }
     await ctx.answerCallbackQuery({ text: ctx.t("analytics-entry-deleted") });
-    await showText(ctx, ctx.t("analytics-entry-deleted"));
+    await showText(ctx, ctx.t("analytics-entry-deleted"), [entriesBack]);
   });
 }

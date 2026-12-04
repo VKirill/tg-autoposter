@@ -3,7 +3,13 @@ import type { InlineKeyboardButton } from "grammy/types";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext, type TenantRole } from "../../../shared/index.js";
 import type { PostContentJson, PostsApi } from "../../posts/index.js";
 import { WELCOME_DELAY_PRESETS } from "../models/join-flow.js";
@@ -55,34 +61,42 @@ export function createWelcomeConversation(deps: WelcomeConversationDeps) {
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
-    const cancelRow: InlineKeyboardButton[] = [
-      { text: t("common-btn-cancel"), callback_data: encodeCallbackData("au", 0, "cx") },
-    ];
+    const cancelData = encodeCallbackData("au", 0, "cx");
+    const cancelButtons = cancelRow(t, cancelData);
     const backKeyboard = {
-      inline_keyboard: [
-        [
-          {
-            text: t("common-btn-back"),
-            callback_data: encodeCallbackData("au", arg.channelNo, "wl"),
-          },
-        ],
-      ],
+      inline_keyboard: [backRow(t, encodeCallbackData("au", arg.channelNo, "wl"))],
     };
+    const cancelDialog = async (answer: BotConversationContext, screen: string): Promise<void> => {
+      await answer.answerCallbackQuery();
+      answer.log.debug({ screen, origin: "welcome-list" }, "audience dialog cancelled");
+      await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+    };
+    const isContentInput = (input: BotConversationContext): boolean =>
+      input.message !== undefined || input.callbackQuery?.data === cancelData;
 
     await ctx.reply(t("audience-welcome-send-prompt"), {
-      reply_markup: { inline_keyboard: [cancelRow] },
+      reply_markup: { inline_keyboard: [cancelButtons] },
     });
 
     let content: PostContentJson | null = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message");
+      const answer = await conversation.waitUntil(isContentInput, {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await cancelDialog(answer, "welcome-content");
+        return;
+      }
       const message = answer.message;
+      if (!message) continue;
       if (message.text === "/cancel") {
         return;
       }
       if (message.media_group_id) {
         log.debug({ attempt }, "welcome input rejected: album");
-        await answer.reply(t("audience-welcome-album-unsupported"));
+        await answer.reply(t("audience-welcome-album-unsupported"), {
+          reply_markup: { inline_keyboard: [cancelButtons] },
+        });
         continue;
       }
       // Replays store this value, so return plain data only.
@@ -93,7 +107,9 @@ export function createWelcomeConversation(deps: WelcomeConversationDeps) {
       );
       if (!built.ok) {
         log.debug({ attempt }, "welcome input rejected: unsupported");
-        await answer.reply(t("audience-welcome-send-prompt"));
+        await answer.reply(t("audience-welcome-send-prompt"), {
+          reply_markup: { inline_keyboard: [cancelButtons] },
+        });
         continue;
       }
       content = built.value;
@@ -113,18 +129,18 @@ export function createWelcomeConversation(deps: WelcomeConversationDeps) {
         })),
       );
     }
-    delayRows.push(cancelRow);
+    delayRows.push(cancelButtons);
     await ctx.reply(t("audience-welcome-delay-prompt"), {
       reply_markup: { inline_keyboard: delayRows },
     });
     const choice = await conversation.waitForCallbackQuery(
-      new RegExp(`^au\\|${arg.channelNo}\\|wt\\.0\\.(\\d+)$`),
-      {
-        otherwise: async (other) => {
-          if (other.callbackQuery) await other.answerCallbackQuery();
-        },
-      },
+      new RegExp(`^au\\|(?:0\\|cx|${arg.channelNo}\\|wt\\.0\\.\\d+)$`),
+      { otherwise: answerStaleCallback },
     );
+    if (choice.callbackQuery.data === cancelData) {
+      await cancelDialog(choice, "welcome-delay");
+      return;
+    }
     const seconds = Number(/wt\.0\.(\d+)$/.exec(choice.callbackQuery.data)?.[1] ?? 0);
     await choice.answerCallbackQuery();
 

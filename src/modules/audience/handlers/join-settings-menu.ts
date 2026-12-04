@@ -2,7 +2,7 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
 import type { I18nParams } from "../../../infrastructure/i18n/index.js";
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
 import {
@@ -232,7 +232,13 @@ export function registerJoinSettingsMenu(
     if (arg === "cx") {
       await ctx.answerCallbackQuery();
       await ctx.conversation.exit(WELCOME_CONVERSATION).catch(() => undefined);
-      await ctx.reply(ctx.t("common-cancelled"));
+      ctx.log.debug(
+        { screen: "welcome-cancel-fallback", origin: "welcome-list" },
+        "audience dialog cancelled",
+      );
+      await ctx.reply(ctx.t("common-cancelled"), {
+        reply_markup: { inline_keyboard: [mainMenuRow(ctx.t)] },
+      });
       return;
     }
     if (n === 0) {

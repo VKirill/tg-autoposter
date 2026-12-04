@@ -6,7 +6,9 @@ import { DateTime } from "luxon";
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import {
-  MAIN_MENU_CALLBACK,
+  answerStaleCallback,
+  backRow,
+  mainMenuRow,
   type BotContext,
   type BotConversationContext,
 } from "../../../infrastructure/telegram/index.js";
@@ -117,7 +119,9 @@ async function askText(
   extra.push(cancelButton(t));
   await ctx.reply(prompt, { reply_markup: { inline_keyboard: [extra] } });
   for (;;) {
-    const input = await conversation.waitUntil(isWizardUpdate);
+    const input = await conversation.waitUntil(isWizardUpdate, {
+      otherwise: answerStaleCallback,
+    });
     const data = input.callbackQuery?.data;
     if (input.callbackQuery) await input.answerCallbackQuery();
     if (input.message?.text === "/cancel") return "cancel-command";
@@ -139,23 +143,25 @@ export function createAdvertiserCreateConversation(deps: AdvertisersMenuDeps) {
     const locale = deps.i18n.locales.find((l) => l === arg.locale) ?? deps.i18n.defaultLocale;
     const t: T = (key, params) => deps.i18n.t(locale, key, params);
     const tenant = actorOf(arg);
+    const cancelMarkup = { inline_keyboard: [backRow(t, cb(0, "pg.0"))] };
+    const finishCancel = () => cancel(ctx, t, cancelMarkup, "advertiser-create", "advertiser-list");
     const name = await askText(conversation, ctx, t, t("analytics-ask-adv-name"), {
       allowSkip: false,
     });
     if (name === "cancel-command") return;
-    if (name === "cancel" || name === null) return cancel(ctx, t);
+    if (name === "cancel" || name === null) return finishCancel();
     const legalName = await askText(conversation, ctx, t, t("analytics-ask-adv-legal"), {
       allowSkip: true,
     });
     if (legalName === "cancel-command") return;
-    if (legalName === "cancel") return cancel(ctx, t);
+    if (legalName === "cancel") return finishCancel();
     let inn: string | null = null;
     for (;;) {
       const answer = await askText(conversation, ctx, t, t("analytics-ask-adv-inn"), {
         allowSkip: true,
       });
       if (answer === "cancel-command") return;
-      if (answer === "cancel") return cancel(ctx, t);
+      if (answer === "cancel") return finishCancel();
       if (answer === null || isValidInn(answer)) {
         inn = answer;
         break;
@@ -166,7 +172,7 @@ export function createAdvertiserCreateConversation(deps: AdvertisersMenuDeps) {
       allowSkip: true,
     });
     if (contact === "cancel-command") return;
-    if (contact === "cancel") return cancel(ctx, t);
+    if (contact === "cancel") return finishCancel();
     const result = await conversation.external(() =>
       deps.advertisers.create(tenant, { name, legalName, inn, contact }),
     );
@@ -178,8 +184,15 @@ export function createAdvertiserCreateConversation(deps: AdvertisersMenuDeps) {
   };
 }
 
-async function cancel(ctx: BotConversationContext, t: T): Promise<void> {
-  await ctx.reply(t("common-cancelled"));
+async function cancel(
+  ctx: BotConversationContext,
+  t: T,
+  reply_markup: InlineKeyboardMarkup,
+  screen: string,
+  origin: string,
+): Promise<void> {
+  ctx.log.debug({ screen, origin }, "analytics dialog cancelled");
+  await ctx.reply(t("common-cancelled"), { reply_markup });
 }
 
 /** Edits one advertiser field; optional fields can be cleared with `av|0|cl`. */
@@ -192,13 +205,21 @@ export function createAdvertiserEditConversation(deps: AdvertisersMenuDeps) {
     const locale = deps.i18n.locales.find((l) => l === arg.locale) ?? deps.i18n.defaultLocale;
     const t: T = (key, params) => deps.i18n.t(locale, key, params);
     const tenant = actorOf(arg);
+    const finishCancel = () =>
+      cancel(
+        ctx,
+        t,
+        { inline_keyboard: [backRow(t, cb(arg.advertiserNo, "o"))] },
+        "advertiser-edit",
+        `advertiser:${arg.advertiserNo}`,
+      );
     for (;;) {
       const answer = await askText(conversation, ctx, t, fieldPrompt(t, arg.field), {
         allowSkip: false,
         allowClear: arg.field !== "name",
       });
       if (answer === "cancel-command") return;
-      if (answer === "cancel") return cancel(ctx, t);
+      if (answer === "cancel") return finishCancel();
       const result = await conversation.external(() =>
         deps.advertisers.update(tenant, arg.advertiserNo, arg.field, answer),
       );
@@ -226,7 +247,7 @@ export function registerAdvertisersMenu(
     const result = await advertisers.listPage(tenant, page);
     if (!result.ok) {
       await showMenu(ctx, ctx.t(result.error.messageKey, result.error.params as never), {
-        inline_keyboard: [],
+        inline_keyboard: [mainMenuRow(ctx.t)],
       });
       return;
     }
@@ -254,7 +275,7 @@ export function registerAdvertisersMenu(
     rows.push([
       { text: ctx.t("analytics-btn-marking"), callback_data: encodeCallbackData("mk", 0, "l") },
     ]);
-    rows.push([{ text: ctx.t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }]);
+    rows.push(mainMenuRow(ctx.t));
     const text =
       list.total === 0
         ? `${ctx.t("analytics-advertisers-title", { count: 0 })}\n${ctx.t("analytics-advertisers-empty")}`
@@ -270,7 +291,7 @@ export function registerAdvertisersMenu(
     const result = await advertisers.card(tenant, advertiserNo);
     if (!result.ok) {
       await showMenu(ctx, ctx.t(result.error.messageKey, result.error.params as never), {
-        inline_keyboard: [],
+        inline_keyboard: [backRow(ctx.t, cb(0, "pg.0"))],
       });
       return;
     }
@@ -355,6 +376,10 @@ export function registerAdvertisersMenu(
     const page = /^pg\.(\d+)$/.exec(action);
     if (number === 0 && page) {
       await ctx.answerCallbackQuery();
+      ctx.log.debug(
+        { screen: "advertiser-list", origin: "advertisers-navigation" },
+        "analytics back",
+      );
       await renderList(ctx, tenant, Number(page[1]));
       return;
     }

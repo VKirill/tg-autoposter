@@ -4,7 +4,13 @@ import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 import { DateTime } from "luxon";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  cancelRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import {
   encodeCallbackData,
   type DomainError,
@@ -102,11 +108,15 @@ export function createSheetsConnectConversation(deps: SheetsMenuDeps) {
   ): Promise<void> {
     const { t, tenant } = tools(deps.i18n, arg);
     const email = deps.sheets.serviceAccountEmail() ?? "";
-    await ctx.reply(t("integrations-sheets-instructions", { email }));
+    await ctx.reply(t("integrations-sheets-instructions", { email }), {
+      reply_markup: { inline_keyboard: [cancelRow(t)] },
+    });
 
     let spreadsheetInput: string | null = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS && spreadsheetInput === null; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
+      const answer = await conversation.waitFor("message:text", {
+        otherwise: answerStaleCallback,
+      });
       const text = answer.message.text.trim();
       if (text === "/cancel") {
         return;
@@ -128,13 +138,16 @@ export function createSheetsConnectConversation(deps: SheetsMenuDeps) {
         { text: channel.title, callback_data: cb(0, `c.${channel.number}`) },
       ]),
     ];
+    scopeRows.push(cancelRow(t));
     await ctx.reply(t("integrations-sheets-scope"), {
       reply_markup: { inline_keyboard: scopeRows },
     });
 
     let channelId: string | null | undefined;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS && channelId === undefined; attempt += 1) {
-      const choice = await conversation.waitForCallbackQuery(/^sh\|0\|c\./);
+      const choice = await conversation.waitForCallbackQuery(/^sh\|0\|c\./, {
+        otherwise: answerStaleCallback,
+      });
       await choice.answerCallbackQuery();
       const data = choice.callbackQuery.data ?? "";
       if (data === cb(0, "c.all")) {
@@ -156,12 +169,15 @@ export function createSheetsConnectConversation(deps: SheetsMenuDeps) {
         { text: t(detailKey("title")), callback_data: cb(0, "d.n") },
       ],
     ];
+    details.push(cancelRow(t));
     await ctx.reply(t("integrations-sheets-detail"), {
       reply_markup: { inline_keyboard: details },
     });
     let detail: FeedDetail | null = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS && detail === null; attempt += 1) {
-      const choice = await conversation.waitForCallbackQuery(/^sh\|0\|d\.[btn]$/);
+      const choice = await conversation.waitForCallbackQuery(/^sh\|0\|d\.[btn]$/, {
+        otherwise: answerStaleCallback,
+      });
       await choice.answerCallbackQuery();
       detail = detailOf((choice.callbackQuery.data ?? "").split("|")[2] ?? "");
     }
@@ -231,6 +247,7 @@ async function renderList(
     ]);
   }
   rows.push([{ text: "＋", callback_data: cb(0, "n") }]);
+  rows.push(mainMenuRow(ctx.t));
   const text = [ctx.t("integrations-menu-sheets"), ...lines].join("\n");
   await editOrReply(ctx, text, { inline_keyboard: rows });
 }
@@ -240,7 +257,9 @@ export function registerSheetsMenu(composer: Composer<BotContext>, deps: SheetsM
   async function open(ctx: BotContext): Promise<void> {
     if (!ctx.tenant) return;
     if (!deps.sheets.isEnabled()) {
-      await ctx.reply(ctx.t("integrations-sheets-disabled"));
+      await ctx.reply(ctx.t("integrations-sheets-disabled"), {
+        reply_markup: { inline_keyboard: [mainMenuRow(ctx.t)] },
+      });
       return;
     }
     await renderList(ctx, deps, ctx.tenant);

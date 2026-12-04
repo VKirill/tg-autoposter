@@ -1,7 +1,7 @@
 import type { Composer } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { backRow, mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
 import type { PostsApi, PostMenuContribution, Translate } from "../../posts/index.js";
@@ -172,7 +172,11 @@ export function registerAdPostMenu(composer: Composer<BotContext>, deps: AdPostM
     const post = await deps.posts.findPostByNumber(tenant.tenantId, postNo);
     const view = post ? await deps.deals.getDealView(tenant.tenantId, post.id) : null;
     if (!post || !view) {
-      await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("posts-error-not-found"), {
+        inline_keyboard: [
+          post ? backRow(ctx.t, encodeCallbackData("p", postNo, "card")) : mainMenuRow(ctx.t),
+        ],
+      });
       return;
     }
     const label =

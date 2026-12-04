@@ -2,7 +2,11 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 import { DateTime } from "luxon";
 
-import { MAIN_MENU_CALLBACK, type BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  backRow,
+  MAIN_MENU_CALLBACK,
+  type BotContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
 import type { BroadcastStatus } from "../models/broadcast.js";
@@ -152,7 +156,13 @@ export function registerBroadcastMenu(
     if (number === 0 && arg === "cx") {
       await ctx.answerCallbackQuery();
       await ctx.conversation.exit(BROADCAST_CONVERSATION).catch(() => undefined);
-      await ctx.reply(ctx.t("common-cancelled"));
+      ctx.log.debug(
+        { screen: "broadcast-cancel-fallback", origin: "broadcast-list" },
+        "audience dialog cancelled",
+      );
+      await ctx.reply(ctx.t("common-cancelled"), {
+        reply_markup: { inline_keyboard: [backRow(ctx.t, cb(0, "l.0"))] },
+      });
       return;
     }
 

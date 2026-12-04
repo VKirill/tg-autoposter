@@ -11,6 +11,7 @@ import {
 } from "../src/infrastructure/i18n/index.js";
 import { createLogger } from "../src/infrastructure/logger/index.js";
 import { closeRedis, createRedisConnection } from "../src/infrastructure/queue/index.js";
+import { MAIN_MENU_CALLBACK } from "../src/infrastructure/telegram/index.js";
 import { advertisers } from "../src/modules/analytics/schema.js";
 import { broadcasts } from "../src/modules/audience/schema.js";
 import { channels } from "../src/modules/channels/schema.js";
@@ -32,6 +33,23 @@ import { callbackQuery, privateText, tgUser } from "./support/updates.js";
 const ADMIN = tgUser({ id: 9_960_000_001, languageCode: "en" });
 const OWNER = tgUser({ id: 9_960_000_002, languageCode: "en", username: "owner" });
 const SERVICE_ACCOUNT_EMAIL = "service-account@example.test";
+const OWNER_MAIN_MENU_SECTIONS = [
+  ["new-post", "p|0|new"],
+  ["schedule", "sc|0|0"],
+  ["notes", "n|0|l.all.0"],
+  ["slots", "sl|0|list"],
+  ["channels", "ch|0|list.0"],
+  ["team", "tm|0|list"],
+  ["broadcasts", "bc|0|l.0"],
+  ["ai", "ai|0|g"],
+  ["import", "im|0|m"],
+  ["sheets", "sh|0|l"],
+  ["advertisers", "av|0|pg.0"],
+  ["statistic", "st|0|h"],
+  ["bot", "tn|bot"],
+  ["lang", "tn|lang"],
+  ["help", "help|0|0"],
+] as const;
 
 let i18n: I18n;
 let fakeLlm: FakeLlmServer;
@@ -100,6 +118,43 @@ function privateTexts(fx: PostingFixture): string[] {
 
 function lastPrivateText(fx: PostingFixture): string {
   return String(privateCalls(fx).at(-1)?.params.text ?? "");
+}
+
+function lastPrivateCall(fx: PostingFixture) {
+  return privateCalls(fx).at(-1);
+}
+
+type RawInlineButton = { text?: unknown; callback_data?: unknown };
+type KeyboardButton = { text: string; callbackData?: string };
+
+function keyboardRows(call: { params: Readonly<Record<string, unknown>> } | undefined) {
+  const markup = (call?.params.reply_markup ?? {}) as { inline_keyboard?: RawInlineButton[][] };
+  return markup.inline_keyboard ?? [];
+}
+
+function buttonEntries(
+  call: { params: Readonly<Record<string, unknown>> } | undefined,
+): KeyboardButton[] {
+  return keyboardRows(call)
+    .flat()
+    .map((button) => ({
+      text: String(button.text ?? ""),
+      ...(typeof button.callback_data === "string" ? { callbackData: button.callback_data } : {}),
+    }));
+}
+
+function hasEscapeButton(buttons: readonly KeyboardButton[]): boolean {
+  const back = t("common-btn-back");
+  const cancel = t("common-btn-cancel");
+  return buttons.some(
+    (button) =>
+      button.callbackData === MAIN_MENU_CALLBACK || button.text === back || button.text === cancel,
+  );
+}
+
+async function openMainMenu(fx: PostingFixture): Promise<KeyboardButton[]> {
+  await sendText("/start");
+  return buttonEntries(lastPrivateCall(fx));
 }
 
 function mainMenuText(fx: PostingFixture): string {
@@ -347,4 +402,27 @@ describe("navigation escape foundation", () => {
       .where(eq(broadcasts.tenantId, fx.channel.tenantId));
     expect(rows).toHaveLength(0);
   });
+
+  it("11. the owner main menu exposes the expected section table", async () => {
+    const fx = await startFixture({ integrations: true });
+
+    const buttons = await openMainMenu(fx);
+    expect(buttons.map((button) => button.callbackData)).toEqual(
+      OWNER_MAIN_MENU_SECTIONS.map(([, callback]) => callback),
+    );
+  });
+
+  it.each(OWNER_MAIN_MENU_SECTIONS)(
+    "12. main-menu section %s lands on a non-empty keyboard with a way back",
+    async (_section, callback) => {
+      const fx = await startFixture({ integrations: true });
+      const menuButtons = await openMainMenu(fx);
+      expect(menuButtons.map((button) => button.callbackData)).toContain(callback);
+
+      await press(callback);
+      const screen = lastPrivateCall(fx);
+      expect(keyboardRows(screen).length).toBeGreaterThan(0);
+      expect(hasEscapeButton(buttonEntries(screen))).toBe(true);
+    },
+  );
 });

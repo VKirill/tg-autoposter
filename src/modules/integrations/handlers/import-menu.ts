@@ -2,7 +2,7 @@ import type { Composer } from "grammy";
 import { GrammyError } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
 import type { ArchiveImportService } from "../services/archive-import-service.js";
 import type { NotionImportService } from "../services/notion-import-service.js";
@@ -20,6 +20,7 @@ function importKeyboard(ctx: BotContext): InlineKeyboardMarkup {
     inline_keyboard: [
       [{ text: ctx.t("integrations-import-notion"), callback_data: "im|0|n" }],
       [{ text: ctx.t("integrations-import-archive"), callback_data: "im|0|a" }],
+      mainMenuRow(ctx.t),
     ],
   };
 }
@@ -81,6 +82,8 @@ export function registerImportMenu(composer: Composer<BotContext>, deps: ImportM
     }
     if (arg === "cx") {
       await ctx.answerCallbackQuery({ text: ctx.t("common-cancelled") });
+      ctx.log.debug({ screen: "import-menu", origin: "import-cancel" }, "integrations back");
+      await open(ctx);
       return;
     }
 

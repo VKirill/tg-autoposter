@@ -746,12 +746,46 @@ describe("analytics integration", () => {
         .some((text) => text.includes("Не понял сумму")),
     ).toBe(true);
 
-    await press("fe|1|d");
-    await press("fe|1|dy");
+    const entriesData = `st|${fixture.channel.number}|f.202611`;
+    await press(entriesData);
+    const deleteData = lastButtons(fixture.env, fixture.bot, OWNER).find((data) =>
+      data.startsWith("fe|1|d."),
+    );
+    if (!deleteData) throw new Error("delete callback missing");
+    expect(deleteData.length).toBeLessThanOrEqual(64);
+
+    await press(deleteData);
+    expect(lastButtons(fixture.env, fixture.bot, OWNER)).toContain(entriesData);
+    await press(entriesData);
+    expect(texts(fixture).at(-1)).toContain("доходы и расходы");
+
+    await press(deleteData);
+    await press(deleteData.replace("|d.", "|dy."));
     await waitFor(async () => {
       const rows = await db.select().from(financeEntries).where(eq(financeEntries.number, 1));
       return rows.length === 0 ? true : null;
     });
+    expect(lastButtons(fixture.env, fixture.bot, OWNER)).toContain(entriesData);
+  });
+
+  it("11a. shows the main menu instead of a looping back button in the single-channel report", async () => {
+    await send("/statistic");
+    const buttons = lastButtons(fixture.env, fixture.bot, OWNER);
+    expect(buttons).toContain("mm|home");
+    expect(buttons).not.toContain("st|0|h");
+  });
+
+  it("11b. answers a stale button during an analytics dialog and keeps waiting", async () => {
+    await press("av|0|n");
+    await press("st|0|ds");
+    const answers = fake
+      .calls({ botId: fixture.bot.id, method: "answerCallbackQuery" })
+      .map((call) => String(call.params.text ?? ""));
+    expect(answers.at(-1)).toBe("Сначала завершите ввод или нажмите «Отмена»");
+
+    await send("Навигация Рекламодатель");
+    expect(texts(fixture).at(-1)).toContain("Юридическое название для маркировки");
+    await press("mm|cancel");
   });
 
   it("12. sends the advertiser report without buttons", async () => {

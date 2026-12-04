@@ -903,7 +903,72 @@ describe("integrations", () => {
     await access(fixture.mediaDir);
   });
 
-  it("13. logs never contain integration secrets, source texts or LLM output", async () => {
+  it("13. sheets scope cancel closes the connect dialog before anything is linked", async () => {
+    await startEnabled();
+
+    await press("sh|0|n");
+    await sendText(SHEET_URL);
+    const scope = lastTextOrEdit();
+    expect(String(scope?.params.text ?? "")).toBe(t("integrations-sheets-scope"));
+    expect(buttonEntries(scope).some((button) => button.callbackData === "mm|cancel")).toBe(true);
+
+    await press("mm|cancel");
+    expect(await db().select().from(sheetLinks)).toHaveLength(0);
+    expect(fakeSheets.calls).toEqual([]);
+  });
+
+  it("14. a stale button during the sheets dialog is answered and the dialog continues", async () => {
+    await startEnabled();
+
+    await press("sh|0|n");
+    await press("sh|0|l");
+    expect(callbackTexts()).toContain(t("common-dialog-active"));
+
+    await sendText(SHEET_URL);
+    expect(String(lastTextOrEdit()?.params.text ?? "")).toBe(t("integrations-sheets-scope"));
+    await press("mm|cancel");
+  });
+
+  it("15. Notion token cancel closes the dialog before a token is saved", async () => {
+    await startEnabled();
+
+    await press("im|0|n");
+    const prompt = lastTextOrEdit();
+    expect(String(prompt?.params.text ?? "")).toBe(t("integrations-notion-instructions"));
+    expect(buttonEntries(prompt).some((button) => button.callbackData === "mm|cancel")).toBe(true);
+
+    await press("mm|cancel");
+    const tokenMessage = await sendRememberedText(NOTION_TOKEN);
+    expect(
+      calls("deleteMessage").some(
+        (call) => Number(call.params.message_id) === tokenMessage.message?.message_id,
+      ),
+    ).toBe(false);
+    expect(fakeNotion.calls).toEqual([]);
+  });
+
+  it("16. AI brief cancel closes generation before the brief is sent", async () => {
+    const fixture = await startEnabled();
+
+    await press("ai|0|g");
+    await press(`ai|${fixture.channel.number}|gc`);
+    const prompt = lastTextOrEdit();
+    expect(String(prompt?.params.text ?? "")).toBe(t("integrations-ai-brief-prompt"));
+    expect(buttonEntries(prompt).some((button) => button.callbackData === "mm|cancel")).toBe(true);
+
+    await press("mm|cancel");
+    await sendText(BRIEF_SECRET);
+    expect(fakeLlm.requests).toEqual([]);
+    const jobs = await fixture.posting.integrations.getJobs([
+      "waiting",
+      "active",
+      "delayed",
+      "prioritized",
+    ]);
+    expect(jobs.filter((job) => job.name === "ai" && job.data.op === "generate")).toHaveLength(0);
+  });
+
+  it("17. logs never contain integration secrets, source texts or LLM output", async () => {
     await startEnabled();
     const forbidden = [
       ARCHIVE_SECRET_TEXT,

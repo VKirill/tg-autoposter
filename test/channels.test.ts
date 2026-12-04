@@ -252,6 +252,22 @@ describe("connecting chats", () => {
     );
   });
 
+  it.each([
+    ["addc", "channels-add-channel-prompt"],
+    ["addg", "channels-add-group-prompt"],
+  ])("sends the chat picker that Telegram accepts for ch|0|%s", async (arg, promptKey) => {
+    await pressButton(env, bot, OWNER, `ch|0|${arg}`);
+    const sent = fake
+      .calls({ method: "sendMessage", botId: bot.id })
+      .filter((call) => Number(call.params.chat_id) === OWNER.id)
+      .at(-1);
+    expect(sent?.params.text).toBe(en(promptKey));
+    const request = (
+      sent?.params.reply_markup as { keyboard: { request_chat?: Record<string, unknown> }[][] }
+    ).keyboard[0]?.[0]?.request_chat;
+    expect(request?.user_administrator_rights).toMatchObject({ can_promote_members: true });
+  });
+
   it("sends one connected message when chat_shared follows my_chat_member", async () => {
     const chatId = newChatId();
     await connectTestChannel(env, bot, {

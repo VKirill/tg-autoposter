@@ -211,6 +211,25 @@ function tryJson(value: string): unknown {
   }
 }
 
+/**
+ * Real Telegram rejects a `request_chat` button that sets bot rights without
+ * user rights, or user rights that are not a superset of the bot rights.
+ */
+function rejectInvalidChatRequest(params: Params): void {
+  const markup =
+    typeof params.reply_markup === "string" ? tryJson(params.reply_markup) : params.reply_markup;
+  const keyboard = (markup as { keyboard?: unknown } | undefined)?.keyboard;
+  if (!Array.isArray(keyboard)) return;
+  for (const button of keyboard.flat() as { request_chat?: Params }[]) {
+    const request = button?.request_chat;
+    const botRights = request?.bot_administrator_rights as Record<string, boolean> | undefined;
+    if (!botRights) continue;
+    const userRights = request?.user_administrator_rights as Record<string, boolean> | undefined;
+    const covered = Object.entries(botRights).every(([right, on]) => !on || userRights?.[right]);
+    if (!userRights || !covered) throw new ApiError(400, "Bad Request: USER_RIGHTS_MISSING");
+  }
+}
+
 /** Starts the fake in the default record mode; kept for the existing test harness. */
 export function startFakeBotApi(): Promise<FakeBotApi> {
   return createFakeBotApi();
@@ -360,6 +379,7 @@ export async function createFakeBotApi(options: FakeBotApiOptions = {}): Promise
   async function handle(bot: FakeBot, method: string, params: Params): Promise<unknown> {
     const entry = state(bot.id);
     if (ALWAYS_TRUE.has(method)) return true;
+    rejectInvalidChatRequest(params);
     if (method in SEND_MEDIA_FIELD || method === "sendMessage" || method === "copyMessage") {
       return method === "copyMessage"
         ? { message_id: message(bot, params, method).message_id }

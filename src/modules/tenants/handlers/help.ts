@@ -1,11 +1,14 @@
 import { Composer } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
+import type { AccessService } from "../services/access-service.js";
 import type { InstanceService } from "../services/instance-service.js";
+import { hasTenantAccess } from "./access.js";
 
 export interface HelpDeps {
   readonly instance: InstanceService;
+  readonly access: AccessService;
   readonly config: {
     readonly supportUrl: string | undefined;
     readonly updatesChannelUrl: string | undefined;
@@ -13,7 +16,11 @@ export interface HelpDeps {
   };
 }
 
-function helpKeyboard(ctx: BotContext, config: HelpDeps["config"]): InlineKeyboardMarkup {
+function helpKeyboard(
+  ctx: BotContext,
+  config: HelpDeps["config"],
+  includeMainMenu: boolean,
+): InlineKeyboardMarkup {
   const rows: InlineKeyboardMarkup["inline_keyboard"] = [];
   if (config.supportUrl) {
     rows.push([{ text: ctx.t("tenants-help-button-support"), url: config.supportUrl }]);
@@ -22,6 +29,7 @@ function helpKeyboard(ctx: BotContext, config: HelpDeps["config"]): InlineKeyboa
     rows.push([{ text: ctx.t("tenants-help-button-updates"), url: config.updatesChannelUrl }]);
   }
   rows.push([{ text: ctx.t("tenants-help-button-source"), url: config.sourceCodeUrl }]);
+  if (includeMainMenu) rows.push(mainMenuRow(ctx.t));
   return { inline_keyboard: rows };
 }
 
@@ -39,7 +47,8 @@ export function createHelpComposer(deps: HelpDeps): Composer<BotContext> {
     const text = isAdmin
       ? `${ctx.t("tenants-help-text")}\n${ctx.t("tenants-help-admin-line")}`
       : ctx.t("tenants-help-text");
-    await ctx.reply(text, { reply_markup: helpKeyboard(ctx, deps.config) });
+    const includeMainMenu = await hasTenantAccess(ctx, deps.access);
+    await ctx.reply(text, { reply_markup: helpKeyboard(ctx, deps.config, includeMainMenu) });
     ctx.log.debug(
       {
         botId: ctx.botRecord.id,

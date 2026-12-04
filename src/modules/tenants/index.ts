@@ -209,11 +209,12 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
 
   const preAccessComposer = new Composer<BotContext>();
   preAccessComposer.use(
-    createPreAccessComposer({ users, pendingInput, menuRegistry: deps.menuRegistry }),
+    createPreAccessComposer({ users, access, pendingInput, menuRegistry: deps.menuRegistry }),
   );
   preAccessComposer.use(
     createHelpComposer({
       instance,
+      access,
       config: {
         supportUrl: config.supportUrl,
         updatesChannelUrl: config.updatesChannelUrl,
@@ -233,7 +234,13 @@ export function createTenantsModule(deps: TenantsModuleDeps): TenantsModule {
     access,
     userMiddleware: createUserMiddleware(users),
     preAccessComposer,
-    onboardingComposer: createOnboardingComposer({ config, instance, onboarding, pendingInput }),
+    onboardingComposer: createOnboardingComposer({
+      config,
+      instance,
+      access,
+      onboarding,
+      pendingInput,
+    }),
     accessMiddleware: createAccessMiddleware({ access, instance, config }),
     composer,
     menuSections: TENANTS_MENU_SECTIONS,

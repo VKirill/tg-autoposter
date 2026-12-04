@@ -200,6 +200,7 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
   const channels = createChannelsModule({
     db,
     redis,
+    pendingInput,
     logger,
     i18n,
     config: { defaultTimezone: config.defaultTimezone },
@@ -441,8 +442,9 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
       const pending = await pendingInput.peek(botId, userId);
       await pendingInput.clear(botId, userId);
       const clearedCapture = await posts.api.clearCaptureInput(botId, userId);
+      const clearedAnnouncement = await admin.clearAnnouncementWait(botId, userId);
       return {
-        cleared: pending !== null || clearedCapture,
+        cleared: pending !== null || clearedCapture || clearedAnnouncement,
         removeReplyKeyboard: pending?.kind === "add-channel",
       };
     },

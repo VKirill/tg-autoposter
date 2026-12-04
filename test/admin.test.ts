@@ -28,7 +28,13 @@ import {
 } from "../src/modules/tenants/schema.js";
 import { createManualClock, type ManualClock } from "../src/shared/index.js";
 import { TEST_ENCRYPTION_KEY, TEST_REDIS_URL, testConfig } from "./setup/services.js";
-import { botTexts, deliver, pressButton, type ChannelTestEnv } from "./support/channel-fixtures.js";
+import {
+  botTexts,
+  deliver,
+  lastButtons,
+  pressButton,
+  type ChannelTestEnv,
+} from "./support/channel-fixtures.js";
 import { startFakeBotApi, type FakeBot, type FakeBotApi } from "./support/fake-bot-api.js";
 import {
   createPostingFixture,
@@ -264,6 +270,17 @@ describe("instance admin panel", () => {
     expect((await botRowByUsername("primary_bot")).status).toBe("active");
   });
 
+  it("shows the main-menu row on the admin home and opens the main menu", async () => {
+    await deliver(env, env.primary, privateText(ADMIN, "/admin"));
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-home-title"));
+    expect(lastButtons(env, env.primary, ADMIN)).toContain("mm|home");
+
+    await pressAdmin("mm|home");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(
+      en("tenants-menu-title", { username: "primary_bot" }),
+    );
+  });
+
   it("disables a bot everywhere, fails its scheduled publish once, and enables it again", async () => {
     // A successful publish first puts this bot into the worker process's registry
     // cache; the next publish must still re-check the disabled status.
@@ -439,6 +456,49 @@ describe("owner announcements", () => {
     if (!row) throw new Error("announcement missing");
     return row;
   }
+
+  it("returns Back to the admin home when the announcement prompt is cancelled", async () => {
+    await pressAdmin("adm|annnew|0");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-ann-prompt"));
+    const cancel = callbacksInLastMessage(env.primary, ADMIN).find((data) =>
+      data.startsWith("adm|anncancel|"),
+    );
+    if (!cancel) throw new Error("cancel callback missing");
+
+    await pressAdmin(cancel);
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("common-cancelled"));
+    expect(lastButtons(env, env.primary, ADMIN)).toContain("adm|home|0");
+
+    await pressAdmin("adm|home|0");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-home-title"));
+  });
+
+  it("closes the announcement input when the admin opens the main menu", async () => {
+    await pressAdmin("adm|annnew|0");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-ann-prompt"));
+
+    await pressAdmin("mm|home");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(
+      en("tenants-menu-title", { username: "primary_bot" }),
+    );
+    const copies = fake.calls({ method: "copyMessage", botId: env.primary.id }).length;
+    await deliver(env, env.primary, textUpdate(ADMIN, "Service announcement"));
+    expect(fake.calls({ method: "copyMessage", botId: env.primary.id })).toHaveLength(copies);
+    expect(botTexts(env, env.primary, ADMIN)).not.toContain(en("admin-ann-preview", { total: 2 }));
+  });
+
+  it("answers a stale admin button during the announcement input and keeps waiting", async () => {
+    await pressAdmin("adm|annnew|0");
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-ann-prompt"));
+
+    await pressAdmin("adm|stats|0");
+    const answers = fake.calls({ method: "answerCallbackQuery", botId: env.primary.id });
+    expect(answers.at(-1)?.params.text).toBe(en("common-dialog-active"));
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-ann-prompt"));
+
+    await deliver(env, env.primary, textUpdate(ADMIN, "Service announcement"));
+    expect(botTexts(env, env.primary, ADMIN).at(-1)).toBe(en("admin-ann-preview", { total: 2 }));
+  });
 
   it("reaches 24 of 25 owners once, records one block, and a repeated job sends nothing", async () => {
     const ownerIds = await seedOwners(23, "ann_owner");

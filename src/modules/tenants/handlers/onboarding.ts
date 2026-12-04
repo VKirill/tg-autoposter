@@ -3,11 +3,14 @@ import { Composer } from "grammy";
 import {
   describeTelegramError,
   isBotTokenFormat,
+  mainMenuRow,
   type BotContext,
   type PendingInputStore,
 } from "../../../infrastructure/telegram/index.js";
+import type { AccessService } from "../services/access-service.js";
 import type { InstanceService } from "../services/instance-service.js";
 import type { OnboardingService } from "../services/onboarding-service.js";
+import { hasTenantAccess } from "./access.js";
 import {
   ONBOARDING_CALLBACKS,
   cancelKeyboard,
@@ -23,6 +26,7 @@ export const CONNECT_TOKEN_INPUT = "connect-token";
 export interface OnboardingComposerDeps {
   readonly config: { readonly hostedMode: boolean; readonly sourceCodeUrl: string };
   readonly instance: InstanceService;
+  readonly access: AccessService;
   readonly onboarding: OnboardingService;
   readonly pendingInput: PendingInputStore;
 }
@@ -32,7 +36,7 @@ export interface OnboardingComposerDeps {
  * hosted onboarding guide and connects pasted or managed bots.
  */
 export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer<BotContext> {
-  const { config, instance, onboarding, pendingInput } = deps;
+  const { config, instance, access, onboarding, pendingInput } = deps;
   const composer = new Composer<BotContext>();
   const privateChats = composer.chatType("private");
 
@@ -85,14 +89,23 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
     await ctx.reply(ctx.t("tenants-token-ask"), { reply_markup: cancelKeyboard(ctx.t) });
   });
 
+  async function navigationAfterInput(ctx: BotContext) {
+    if (await hasTenantAccess(ctx, access)) return { inline_keyboard: [mainMenuRow(ctx.t)] };
+    if (!config.hostedMode) return sourceCodeKeyboard(ctx.t, config.sourceCodeUrl);
+    return pasteTokenKeyboard(ctx.t);
+  }
+
   composer.callbackQuery(ONBOARDING_CALLBACKS.cancel, async (ctx) => {
     await pendingInput.clear(ctx.botRecord.id, ctx.from.id);
     await ctx.answerCallbackQuery();
     try {
-      await ctx.editMessageText(ctx.t("common-cancelled"));
+      await ctx.editMessageText(ctx.t("common-cancelled"), {
+        reply_markup: await navigationAfterInput(ctx),
+      });
     } catch (error) {
       ctx.log.debug({ telegram: describeTelegramError(error) }, "cancel message not edited");
     }
+    ctx.log.debug({ screen: "onboarding", origin: "paste-token" }, "tenants dialog cancelled");
   });
 
   privateChats.on("message:text", async (ctx, next) => {
@@ -100,6 +113,20 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
     if (text.startsWith("/")) return next();
     const botId = ctx.botRecord.id;
     const userId = ctx.from.id;
+    if (text === ctx.t("common-btn-cancel")) {
+      await pendingInput.clear(botId, userId);
+      await ctx.reply(ctx.t("common-cancelled"), {
+        reply_markup: { remove_keyboard: true as const },
+      });
+      await ctx.reply(ctx.t("tenants-onboarding-paste-hint"), {
+        reply_markup: pasteTokenKeyboard(ctx.t),
+      });
+      ctx.log.debug(
+        { screen: "onboarding", origin: "managed-bot-keyboard" },
+        "tenants dialog cancelled",
+      );
+      return;
+    }
     const pending = await pendingInput.peek(botId, userId);
     const looksLikeToken = isBotTokenFormat(text);
     if (!(pending?.kind === CONNECT_TOKEN_INPUT || (!pending && looksLikeToken))) return next();
@@ -116,7 +143,9 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
     }
 
     if (!config.hostedMode) {
-      await ctx.reply(ctx.t("tenants-token-not-accepted"));
+      await ctx.reply(ctx.t("tenants-token-not-accepted"), {
+        reply_markup: await navigationAfterInput(ctx),
+      });
       return;
     }
     if (!looksLikeToken) {
@@ -127,7 +156,9 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
 
     const result = await onboarding.connectPastedToken(ctx.from, text);
     if (!result.ok) {
-      await ctx.reply(ctx.t(result.error.messageKey, result.error.params as never));
+      await ctx.reply(ctx.t(result.error.messageKey, result.error.params as never), {
+        reply_markup: await navigationAfterInput(ctx),
+      });
       return;
     }
     const { username } = result.value;

@@ -26,6 +26,13 @@ export interface AccessMiddlewareDeps {
   readonly config: { readonly hostedMode: boolean; readonly sourceCodeUrl: string };
 }
 
+/** True when the sender may use this bot, including before the access middleware ran. */
+export async function hasTenantAccess(ctx: BotContext, access: AccessService): Promise<boolean> {
+  if (ctx.tenant) return true;
+  if (!ctx.from) return false;
+  return (await access.resolveTenantContext(ctx.botRecord, ctx.from.id)) !== null;
+}
+
 /**
  * Sets `ctx.tenant` for owners, admins and channel members. In private chats
  * everyone else is stopped here; other updates always pass through.

@@ -2,8 +2,9 @@ import { Composer, type Api } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
 import {
+  backRow,
   describeTelegramError,
-  MAIN_MENU_CALLBACK,
+  mainMenuRow,
   type BotContext,
   type BotRegistry,
   type PendingInputStore,
@@ -40,11 +41,17 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
 
   async function currentBot(ctx: BotContext): Promise<BotView | null> {
     if (!ctx.tenant || !canManage(ctx)) {
-      await answer(ctx, ctx.t("common-error-forbidden"));
+      await answer(ctx, ctx.t("common-error-forbidden"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
       return null;
     }
     const bot = await bots.getBot(ctx.tenant.tenantId, ctx.botRecord.id);
-    if (!bot) await answer(ctx, ctx.t("tenants-error-bot-not-found"));
+    if (!bot) {
+      await answer(ctx, ctx.t("tenants-error-bot-not-found"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
+    }
     return bot;
   }
 
@@ -60,8 +67,18 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
     } else if (bot.kind === "managed") {
       rows.push([{ text: ctx.t("tenants-btn-rotate-managed"), callback_data: CALLBACKS.rotate }]);
     }
-    rows.push([{ text: ctx.t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }]);
+    rows.push(mainMenuRow(ctx.t));
     return { inline_keyboard: rows };
+  }
+
+  function backToCardKeyboard(ctx: BotContext): InlineKeyboardMarkup {
+    return { inline_keyboard: [backRow(ctx.t, CALLBACKS.card)] };
+  }
+
+  function cancelInputKeyboard(ctx: BotContext): InlineKeyboardMarkup {
+    return {
+      inline_keyboard: [[{ text: ctx.t("common-btn-cancel"), callback_data: CALLBACKS.cancel }]],
+    };
   }
 
   async function showCard(ctx: BotContext): Promise<void> {
@@ -101,7 +118,7 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
     const bot = await currentBot(ctx);
     if (!bot || !ctx.from) return;
     if (bot.kind === "primary") {
-      await answer(ctx, ctx.t("tenants-updatebot-primary"));
+      await answer(ctx, ctx.t("tenants-updatebot-primary"), backToCardKeyboard(ctx));
       return;
     }
     if (bot.kind === "managed") {
@@ -113,14 +130,15 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
       return;
     }
     await pendingInput.set(bot.id, ctx.from.id, { kind: ROTATE_TOKEN_INPUT, ref: bot.id });
-    await answer(ctx, ctx.t("tenants-updatebot-ask"), {
-      inline_keyboard: [[{ text: ctx.t("common-btn-cancel"), callback_data: CALLBACKS.cancel }]],
-    });
+    await answer(ctx, ctx.t("tenants-updatebot-ask"), cancelInputKeyboard(ctx));
   }
 
   composer.command("bot", showCard);
   composer.command("settings", showCard);
-  composer.callbackQuery(CALLBACKS.card, showCard);
+  composer.callbackQuery(CALLBACKS.card, async (ctx) => {
+    ctx.log.debug({ screen: "bot-card", origin: "callback" }, "tenants back");
+    await showCard(ctx);
+  });
   composer.command("updatebot", startUpdate);
   composer.callbackQuery(CALLBACKS.token, startUpdate);
 
@@ -141,17 +159,20 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
     const text = result.ok
       ? ctx.t("tenants-token-rotated")
       : ctx.t(result.error.messageKey, result.error.params as never);
-    await replyWithFreshApi(ctx, text);
+    await replyWithFreshApi(ctx, text, backToCardKeyboard(ctx));
   });
 
   composer.callbackQuery(CALLBACKS.cancel, async (ctx) => {
     await pendingInput.clear(ctx.botRecord.id, ctx.from.id);
     await ctx.answerCallbackQuery();
     try {
-      await ctx.editMessageText(ctx.t("common-cancelled"));
+      await ctx.editMessageText(ctx.t("common-cancelled"), {
+        reply_markup: backToCardKeyboard(ctx),
+      });
     } catch (error) {
       ctx.log.debug({ telegram: describeTelegramError(error) }, "cancel message not edited");
     }
+    ctx.log.debug({ screen: "bot-settings", origin: "token-input" }, "tenants dialog cancelled");
   });
 
   /** After a rotation the old token may be revoked, so answer through the registry. */
@@ -159,10 +180,16 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
     return (await registry.getApi(ctx.botRecord.id)) ?? ctx.api;
   }
 
-  async function replyWithFreshApi(ctx: BotContext, text: string): Promise<void> {
+  async function replyWithFreshApi(
+    ctx: BotContext,
+    text: string,
+    markup?: InlineKeyboardMarkup,
+  ): Promise<void> {
     if (!ctx.chat) return;
     try {
-      await (await freshApi(ctx)).sendMessage(ctx.chat.id, text);
+      await (
+        await freshApi(ctx)
+      ).sendMessage(ctx.chat.id, text, markup ? { reply_markup: markup } : {});
     } catch (error) {
       ctx.log.warn({ telegram: describeTelegramError(error) }, "rotation reply not sent");
     }
@@ -200,20 +227,24 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
       );
     }
 
-    const send = async (text: string) => {
+    const send = async (text: string, markup?: InlineKeyboardMarkup) => {
       try {
-        await api.sendMessage(ctx.chat.id, text);
+        await api.sendMessage(ctx.chat.id, text, markup ? { reply_markup: markup } : {});
       } catch (error) {
         ctx.log.warn({ telegram: describeTelegramError(error) }, "rotation reply not sent");
       }
     };
     if (!deleted) await send(ctx.t("tenants-token-delete-failed"));
     if (result.ok) {
-      await send(ctx.t("tenants-token-rotated"));
+      await send(ctx.t("tenants-token-rotated"), backToCardKeyboard(ctx));
       return;
     }
-    await send(ctx.t(result.error.messageKey, result.error.params as never));
-    if (result.error.code === "bot_token_invalid_format") {
+    const waitingAgain = result.error.code === "bot_token_invalid_format";
+    await send(
+      ctx.t(result.error.messageKey, result.error.params as never),
+      waitingAgain ? cancelInputKeyboard(ctx) : backToCardKeyboard(ctx),
+    );
+    if (waitingAgain) {
       await pendingInput.set(botId, ctx.from.id, { kind: ROTATE_TOKEN_INPUT, ref: botId });
     }
   });

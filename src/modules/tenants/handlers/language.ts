@@ -4,25 +4,28 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import {
   describeTelegramError,
   isBotTokenFormat,
+  mainMenuRow,
   type BotContext,
   type MenuRegistry,
   type PendingInputStore,
 } from "../../../infrastructure/telegram/index.js";
+import type { AccessService } from "../services/access-service.js";
 import type { TelegramUserService } from "../services/telegram-user-service.js";
+import { hasTenantAccess } from "./access.js";
 import { renderMainMenu } from "./main-menu.js";
 
 export const ROTATE_TOKEN_INPUT = "rotate-token";
 
-function languageKeyboard(ctx: BotContext): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [
-      [
-        { text: ctx.t("tenants-lang-button-ru"), callback_data: "tn|lang|ru" },
-        { text: ctx.t("tenants-lang-button-en"), callback_data: "tn|lang|en" },
-      ],
-      [{ text: ctx.t("tenants-lang-auto"), callback_data: "tn|lang|auto" }],
+function languageKeyboard(ctx: BotContext, includeMainMenu: boolean): InlineKeyboardMarkup {
+  const rows: InlineKeyboardMarkup["inline_keyboard"] = [
+    [
+      { text: ctx.t("tenants-lang-button-ru"), callback_data: "tn|lang|ru" },
+      { text: ctx.t("tenants-lang-button-en"), callback_data: "tn|lang|en" },
     ],
-  };
+    [{ text: ctx.t("tenants-lang-auto"), callback_data: "tn|lang|auto" }],
+  ];
+  if (includeMainMenu) rows.push(mainMenuRow(ctx.t));
+  return { inline_keyboard: rows };
 }
 
 /**
@@ -31,19 +34,30 @@ function languageKeyboard(ctx: BotContext): InlineKeyboardMarkup {
  */
 export function createPreAccessComposer(deps: {
   readonly users: TelegramUserService;
+  readonly access: AccessService;
   readonly pendingInput: PendingInputStore;
   readonly menuRegistry: MenuRegistry;
 }): Composer<BotContext> {
-  const { users, pendingInput, menuRegistry } = deps;
+  const { users, access, pendingInput, menuRegistry } = deps;
   const composer = new Composer<BotContext>();
 
   composer.command("lang", async (ctx) => {
-    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: languageKeyboard(ctx) });
+    const includeMainMenu = await hasTenantAccess(ctx, access);
+    await ctx.reply(ctx.t("tenants-lang-choose"), {
+      reply_markup: languageKeyboard(ctx, includeMainMenu),
+    });
   });
 
   composer.callbackQuery("tn|lang", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup: languageKeyboard(ctx) });
+    const includeMainMenu = await hasTenantAccess(ctx, access);
+    const reply_markup = languageKeyboard(ctx, includeMainMenu);
+    try {
+      await ctx.editMessageText(ctx.t("tenants-lang-choose"), { reply_markup });
+    } catch (error) {
+      ctx.log.debug({ telegram: describeTelegramError(error) }, "language menu not edited");
+      await ctx.reply(ctx.t("tenants-lang-choose"), { reply_markup });
+    }
   });
 
   composer.callbackQuery(/^tn\|lang\|(ru|en|auto)$/, async (ctx) => {
@@ -58,7 +72,8 @@ export function createPreAccessComposer(deps: {
       ctx.log.debug({ telegram: describeTelegramError(error) }, "language message not edited");
     }
     ctx.log.info({ telegramUserId: ctx.from.id, language: choice }, "language changed");
-    await renderMainMenu(ctx, menuRegistry, { edit: false });
+    if (await hasTenantAccess(ctx, access))
+      await renderMainMenu(ctx, menuRegistry, { edit: false });
   });
 
   composer.callbackQuery(/^tn\|lang\|.*$/, async (ctx) => {

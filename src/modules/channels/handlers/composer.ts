@@ -3,7 +3,11 @@ import { Composer } from "grammy";
 import type { Redis } from "ioredis";
 
 import type { I18n } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import type {
+  BotContext,
+  BotConversationContext,
+  PendingInputStore,
+} from "../../../infrastructure/telegram/index.js";
 import type { ChannelNotifier } from "../services/channel-notifier.js";
 import type { ChannelService } from "../services/channel-service.js";
 import type { TeamService } from "../services/team-service.js";
@@ -26,6 +30,7 @@ export interface ChannelHandlerDeps {
   readonly notifier: ChannelNotifier;
   readonly directory: TenantDirectory;
   readonly redis: Redis;
+  readonly pendingInput: PendingInputStore;
   readonly i18n: I18n;
   readonly defaultTimezone: string;
   /** Renders the tenants main menu (injected by the composition root). */
@@ -52,7 +57,11 @@ export function createChannelsComposer(deps: ChannelHandlerDeps): Composer<BotCo
   registerTeamMenu(composer, deps);
   composer.use(
     createConversation<BotContext, BotConversationContext>(
-      createTimezoneConversation({ service: deps.service, i18n: deps.i18n }),
+      createTimezoneConversation({
+        service: deps.service,
+        i18n: deps.i18n,
+        ...(deps.cardSections ? { cardSections: deps.cardSections } : {}),
+      }),
       TIMEZONE_CONVERSATION,
     ),
   );

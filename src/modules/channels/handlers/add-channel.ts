@@ -2,6 +2,7 @@ import type { Composer } from "grammy";
 import type { ChatAdministratorRights, KeyboardButtonRequestChat } from "grammy/types";
 
 import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { renderChannelsList } from "./channels-list.js";
 import type { ChannelHandlerDeps } from "./composer.js";
 import { askApproval, claimConnectNotice } from "./connect-notices.js";
 
@@ -75,12 +76,18 @@ export async function sendAddChatPrompt(
     ctx.t(kind === "channel" ? "channels-add-channel-prompt" : "channels-add-group-prompt"),
     {
       reply_markup: {
-        keyboard: [[{ text: ctx.t(label), request_chat: requestChat(kind) }]],
+        keyboard: [
+          [{ text: ctx.t(label), request_chat: requestChat(kind) }],
+          [{ text: ctx.t("common-btn-cancel") }],
+        ],
         one_time_keyboard: true,
         resize_keyboard: true,
       },
     },
   );
+  if (ctx.from) {
+    await deps.pendingInput.set(ctx.botRecord.id, ctx.from.id, { kind: "add-channel", ref: kind });
+  }
   ctx.log.debug({ kind }, "add chat prompt sent");
 }
 
@@ -91,12 +98,26 @@ export function registerAddChannel(composer: Composer<BotContext>, deps: Channel
   privateChats.command("addchannel", (ctx) => sendAddChatPrompt(ctx, deps, "channel"));
   privateChats.command("addgroup", (ctx) => sendAddChatPrompt(ctx, deps, "group"));
 
+  privateChats.on("message:text", async (ctx, next) => {
+    const pending = await deps.pendingInput.peek(ctx.botRecord.id, ctx.from.id);
+    if (pending?.kind !== "add-channel" || ctx.message.text.trim() !== ctx.t("common-btn-cancel")) {
+      return next();
+    }
+    await deps.pendingInput.clear(ctx.botRecord.id, ctx.from.id);
+    ctx.log.debug({ screen: "add-channel", origin: "reply-keyboard" }, "channels dialog cancelled");
+    await ctx.reply(ctx.t("common-cancelled"), {
+      reply_markup: { remove_keyboard: true as const },
+    });
+    if (ctx.tenant) await renderChannelsList(ctx, deps, ctx.tenant, 0);
+  });
+
   privateChats.on("message:chat_shared", async (ctx, next) => {
     const shared = ctx.message.chat_shared;
     if (shared.request_id !== REQUEST_ID_CHANNEL && shared.request_id !== REQUEST_ID_GROUP) {
       return next();
     }
     const close = { reply_markup: { remove_keyboard: true as const } };
+    await deps.pendingInput.clear(ctx.botRecord.id, ctx.from.id);
     if (!(await deps.canManageChannels(ctx))) {
       await ctx.reply(ctx.t("common-error-forbidden"), close);
       return;

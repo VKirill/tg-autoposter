@@ -33,6 +33,16 @@ export interface BotPipelineDeps {
 /** Turns any handler failure into a short answer; never rethrows. */
 export function createErrorBoundary(): MiddlewareFn<BotContext> {
   return async (ctx, next) => {
+    // A callback answered before the failure no longer shows a toast, so the
+    // error has to go to the chat instead.
+    let callbackAnswered = false;
+    if (ctx.callbackQuery) {
+      const answer = ctx.answerCallbackQuery.bind(ctx);
+      ctx.answerCallbackQuery = (...args) => {
+        callbackAnswered = true;
+        return answer(...args);
+      };
+    }
     try {
       await next();
     } catch (error) {
@@ -53,7 +63,7 @@ export function createErrorBoundary(): MiddlewareFn<BotContext> {
         text = ctx.t("common-error-generic");
       }
       try {
-        if (ctx.callbackQuery) {
+        if (ctx.callbackQuery && !callbackAnswered) {
           await ctx.answerCallbackQuery({ text });
         } else if (ctx.chat?.type === "private") {
           await ctx.reply(text);

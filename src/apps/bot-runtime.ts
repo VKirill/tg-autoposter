@@ -449,7 +449,15 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
         removeReplyKeyboard: pending?.kind === "add-channel",
       };
     },
-    openMainMenu: (ctx, options) => renderMainMenu(ctx, menuRegistry, options),
+    openMainMenu: async (ctx, options) => {
+      if (!ctx.tenant && ctx.from) {
+        const tenant = await tenants.access.resolveTenantContext(ctx.botRecord, ctx.from.id);
+        if (!tenant) return;
+        ctx.tenant = tenant;
+      }
+      if (!ctx.tenant) return;
+      await renderMainMenu(ctx, menuRegistry, options);
+    },
   });
   deps.registry.setInstaller(pipeline.install);
 

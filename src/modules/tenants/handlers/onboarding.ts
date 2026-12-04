@@ -113,7 +113,13 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
     if (text.startsWith("/")) return next();
     const botId = ctx.botRecord.id;
     const userId = ctx.from.id;
-    if (text === ctx.t("common-btn-cancel")) {
+    const pending = await pendingInput.peek(botId, userId);
+    if (
+      text === ctx.t("common-btn-cancel") &&
+      config.hostedMode &&
+      (!pending || pending.kind === CONNECT_TOKEN_INPUT) &&
+      !(await hasTenantAccess(ctx, access))
+    ) {
       await pendingInput.clear(botId, userId);
       await ctx.reply(ctx.t("common-cancelled"), {
         reply_markup: { remove_keyboard: true as const },
@@ -127,7 +133,6 @@ export function createOnboardingComposer(deps: OnboardingComposerDeps): Composer
       );
       return;
     }
-    const pending = await pendingInput.peek(botId, userId);
     const looksLikeToken = isBotTokenFormat(text);
     if (!(pending?.kind === CONNECT_TOKEN_INPUT || (!pending && looksLikeToken))) return next();
 

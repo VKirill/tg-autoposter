@@ -425,4 +425,28 @@ describe("navigation escape foundation", () => {
       expect(hasEscapeButton(buttonEntries(screen))).toBe(true);
     },
   );
+
+  it("13. /cancel opens the full main menu for an owner and skips it for a stranger", async () => {
+    const fx = await startFixture();
+
+    await sendText("/cancel");
+    const ownerScreen = lastPrivateCall(fx);
+    expect(ownerScreen?.params.text).toBe(mainMenuText(fx));
+    expect(buttonEntries(ownerScreen).map((button) => button.callbackData)).toContain(
+      "ch|0|list.0",
+    );
+
+    const stranger = {
+      id: 999_888_777,
+      is_bot: false,
+      first_name: "Stranger",
+      language_code: "en",
+    };
+    await deliver(fx.env, fx.bot, privateText(stranger, "/cancel"));
+    const strangerTexts = fx.fake
+      .calls({ method: "sendMessage", botId: fx.bot.id })
+      .filter((call) => Number(call.params.chat_id) === stranger.id)
+      .map((call) => String(call.params.text ?? ""));
+    expect(strangerTexts).toEqual([t("common-cancelled")]);
+  });
 });

@@ -552,6 +552,25 @@ describe("channels navigation", () => {
     expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("channels-list-empty"));
     expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
   });
+
+  it("removes the add-channel reply keyboard on Cancel on the primary bot without triggering onboarding", async () => {
+    await sendPrivateMessage(env, primary, ADMIN, "/addchannel");
+    const record = await botRepository.findByTelegramBotId(testDb.handle.db, primary.id);
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${ADMIN.id}`)).toBe(1);
+
+    await sendPrivateMessage(env, primary, ADMIN, en("common-btn-cancel"));
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${ADMIN.id}`)).toBe(0);
+    const cancellation = fake
+      .calls({ method: "sendMessage", botId: primary.id })
+      .filter(
+        (call) =>
+          Number(call.params.chat_id) === ADMIN.id && call.params.text === en("common-cancelled"),
+      )
+      .at(-1);
+    expect(cancellation?.params.reply_markup).toEqual({ remove_keyboard: true });
+    expect(botTexts(env, primary, ADMIN).at(-1)).toBe(en("channels-list-empty"));
+    expect(lastButtons(env, primary, ADMIN)).toContain("mm|home");
+  });
 });
 
 describe("team", () => {

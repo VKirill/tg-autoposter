@@ -1,7 +1,7 @@
 ---
 title: Development
 status: active
-updated: 2026-12-03
+updated: 2026-12-04
 tags: [development, environment, testing]
 ---
 
@@ -112,6 +112,20 @@ In webhook mode with `WEBHOOK_UPDATE_PROCESSING=queue` (the default), the HTTP p
 
 On `SIGTERM` or `SIGINT` each process closes its resources in reverse start order within `SHUTDOWN_TIMEOUT_MS`. An unhandled rejection or uncaught exception is logged at `fatal` and triggers shutdown with exit code 1.
 
+### Dialogs and navigation
+
+After `tenants.userMiddleware`, the pipeline installs grammY's `conversations()` plugin and then `src/apps/dialog-escape.ts`, before the onboarding and pre-access composers. The escape middleware gives `/cancel`, any other bot command and the shared Main menu and Cancel callbacks priority over open input. It clears pending input and closes active conversations; commands then reach their normal handlers, while Cancel actions end in the main menu. After the last module composer, a terminal `callback_query` handler answers otherwise unhandled buttons as expired instead of leaving them silent.
+
+`src/infrastructure/telegram/navigation.ts` owns the shared navigation primitives: `MAIN_MENU_CALLBACK`, `CANCEL_CALLBACK`, `mainMenuRow`, `cancelRow`, `backRow`, `withMainMenu` and `answerStaleCallback`. Screens reuse them instead of inventing parallel callback data.
+
+Rules for new screens and dialogs:
+
+- Every input prompt has a Cancel button; simple dialogs use the shared callback, while dialogs that need cleanup can use a local cancel callback back to their origin screen.
+- Every `waitFor` or `waitUntil` passes `otherwise: answerStaleCallback`, so stale buttons are answered while a dialog is active.
+- Never send `inline_keyboard: []`; root, error and empty screens use a Main menu row, and deeper screens use a Back row.
+
+`test/navigation-guards.test.ts` enforces the last two rules.
+
 ### Queues
 
 | Queue            | Work                                                                                             |
@@ -129,17 +143,17 @@ On `SIGTERM` or `SIGINT` each process closes its resources in reverse start orde
 
 ## Modules
 
-| Module         | Owns                                                                                                                                          |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tenants`      | Tenants, Telegram users, primary/managed/token bots and encrypted tokens, onboarding, access check, main menu, `/lang`, `/help`, `/updatebot` |
-| `channels`     | Channels, groups and forums, bot rights, team roles and permissions, invite links, channel cards, forum topics                                |
-| `posts`        | Notes, draft posts, scheduling, slot grids, content plan, publishing, pin/unpin/auto-delete, recurring posts, batch edits, long-post choices  |
-| `templates`    | Channel templates, signatures, URL/comment/reaction buttons, hidden text, quizzes, watermark settings, long-post rendering                    |
-| `media`        | Watermark and slideshow pipelines, processed media records, media-job status on post cards                                                    |
-| `analytics`    | Advertisers, ad deals and marking, finance entries, statistics reports, clicks, reactions, post views, member growth, daily summaries         |
-| `audience`     | Join-request automation, welcome messages, subscriber records, broadcasts                                                                     |
-| `integrations` | AI assistant, Google Sheets sync, Google Calendar «ПОСТ» events, Notion import, Telegram archive import                                       |
-| `admin`        | Instance admin panel, bot and tenant disabling, announcements, failure aggregation, monitoring and alerts                                     |
+| Module         | Owns                                                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenants`      | Tenants, Telegram users, primary/managed/token bots and encrypted tokens, onboarding, access check, main menu, `/lang`, `/help`, `/updatebot`, `/cancel` |
+| `channels`     | Channels, groups and forums, bot rights, team roles and permissions, invite links, channel cards, forum topics                                           |
+| `posts`        | Notes, draft posts, scheduling, slot grids, content plan, publishing, pin/unpin/auto-delete, recurring posts, batch edits, long-post choices             |
+| `templates`    | Channel templates, signatures, URL/comment/reaction buttons, hidden text, quizzes, watermark settings, long-post rendering                               |
+| `media`        | Watermark and slideshow pipelines, processed media records, media-job status on post cards                                                               |
+| `analytics`    | Advertisers, ad deals and marking, finance entries, statistics reports, clicks, reactions, post views, member growth, daily summaries                    |
+| `audience`     | Join-request automation, welcome messages, subscriber records, broadcasts                                                                                |
+| `integrations` | AI assistant, Google Sheets sync, Google Calendar «ПОСТ» events, Notion import, Telegram archive import                                                  |
+| `admin`        | Instance admin panel, bot and tenant disabling, announcements, failure aggregation, monitoring and alerts                                                |
 
 Only HTTP-owning modules expose routes: signed media previews live under `/m/`, click redirects under `/r/`, and tenant webhooks under `/webhook/<bot-id>/<secret>`. The integrations module does not serve a public HTTP route: Google Calendar events are written into the calendar owner’s own calendar through the Google service account.
 

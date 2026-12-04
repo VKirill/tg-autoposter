@@ -1,7 +1,7 @@
 ---
 title: User guide
 status: active
-updated: 2026-12-03
+updated: 2026-12-04
 tags: [users, guide, telegram]
 ---
 
@@ -18,6 +18,12 @@ tags: [users, guide, telegram]
 **Свой сервер.** Откройте бота вашей установки и отправьте `/start`. Если список администраторов пуст и вы первый пользователь, вы становитесь владельцем установки. Если администраторы уже заданы, доступ есть только у них и членов команд каналов.
 
 Один бот обслуживает одного владельца и его команды. Не подключайте один и тот же токен к двум сервисам: последний webhook перезапишет предыдущий.
+
+### Навигация и отмена
+
+На корневых экранах есть кнопка «🏠 Главное меню»; на более глубоких экранах — «⬅️ Назад». У каждого шага, где бот ждёт ответ, есть кнопка «✖️ Отмена».
+
+`/cancel`, любая другая команда бота или кнопка «🏠 Главное меню» сразу закрывают активный диалог ввода. Кнопка «✖️ Отмена» делает то же самое. Частично введённые данные не сохраняются.
 
 ### Подключение канала, группы или форума
 
@@ -113,23 +119,26 @@ Telegram разрешает боту удалять сообщения толь�
 
 ### Команды бота
 
-| Команда        | Описание            |
-| -------------- | ------------------- |
-| `/start`       | Главное меню        |
-| `/newpost`     | Новый пост          |
-| `/schedule`    | Контент-план        |
-| `/notes`       | Заметки             |
-| `/channels`    | Каналы              |
-| `/addchannel`  | Подключить канал    |
-| `/addgroup`    | Подключить группу   |
-| `/team`        | Команда             |
-| `/settings`    | Настройки           |
-| `/statistic`   | Статистика          |
-| `/advertisers` | Рекламодатели       |
-| `/broadcast`   | Рассылка            |
-| `/updatebot`   | Обновить токен бота |
-| `/lang`        | Язык / Language     |
-| `/help`        | Помощь              |
+| Команда        | Описание              |
+| -------------- | --------------------- |
+| `/start`       | Главное меню          |
+| `/newpost`     | Новый пост            |
+| `/schedule`    | Контент-план          |
+| `/slots`       | Слоты                 |
+| `/notes`       | Заметки               |
+| `/channels`    | Каналы                |
+| `/addchannel`  | Подключить канал      |
+| `/addgroup`    | Подключить группу     |
+| `/team`        | Команда               |
+| `/settings`    | Настройки             |
+| `/statistic`   | Статистика            |
+| `/advertisers` | Рекламодатели         |
+| `/broadcast`   | Рассылка              |
+| `/updatebot`   | Обновить токен бота   |
+| `/lang`        | Язык / Language       |
+| `/help`        | Помощь                |
+| `/cancel`      | Отменить текущий ввод |
+| `/admin`       | Админка               |
 
 ## English
 
@@ -140,6 +149,12 @@ Telegram разрешает боту удалять сообщения толь�
 **Self-hosted instance.** Open the bot of your installation and send `/start`. If the admin list is empty and you are the first user, you claim the instance. If admins are already configured, only they and channel team members have access.
 
 One bot belongs to one owner and that owner's channel teams. Do not connect the same token to two services: the newest webhook replaces the previous one.
+
+### Navigation and cancelling
+
+Root screens include “🏠 Main menu”; deeper screens include “⬅️ Back”. Every prompt where the bot waits for input has a “✖️ Cancel” button.
+
+`/cancel`, any other bot command or the “🏠 Main menu” button closes the active input dialog immediately. The “✖️ Cancel” button does the same. Partially entered data is not saved.
 
 ### Connecting a channel, group or forum
 
@@ -240,6 +255,7 @@ Subscribers who open the bot through that button join the channel's subscriber b
 | `/start`       | Main menu            |
 | `/newpost`     | New post             |
 | `/schedule`    | Content plan         |
+| `/slots`       | Slots                |
 | `/notes`       | Notes                |
 | `/channels`    | Channels             |
 | `/addchannel`  | Connect a channel    |
@@ -252,6 +268,8 @@ Subscribers who open the bot through that button join the channel's subscriber b
 | `/updatebot`   | Update the bot token |
 | `/lang`        | Language / Язык      |
 | `/help`        | Help                 |
+| `/cancel`      | Cancel current input |
+| `/admin`       | Admin                |
 
 ## See Also
 

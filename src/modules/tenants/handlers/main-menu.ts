@@ -3,13 +3,11 @@ import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
 import {
   describeTelegramError,
+  MAIN_MENU_CALLBACK,
   type BotContext,
   type MenuRegistry,
   type MenuSection,
 } from "../../../infrastructure/telegram/index.js";
-
-/** Callback of the "back to the main menu" button. */
-export const MAIN_MENU_CALLBACK = "mm|home";
 
 /** Tenants' own sections: bot settings for owners/admins, language for everyone. */
 export const TENANTS_MENU_SECTIONS: readonly MenuSection[] = [

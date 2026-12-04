@@ -2,7 +2,11 @@ import type { Conversation } from "@grammyjs/conversations";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  MAIN_MENU_CALLBACK,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import type { TenantContext, TenantRole } from "../../../shared/index.js";
 import type { AiAssistantService } from "../services/ai-assistant-service.js";
 import { errorSnapshot } from "./conversation-errors.js";
@@ -37,7 +41,7 @@ function tools(i18n: I18n, arg: AiGenerateConversationArg) {
     role: arg.role,
   };
   const mainMenuKeyboard: InlineKeyboardMarkup = {
-    inline_keyboard: [[{ text: t("common-btn-back"), callback_data: "mm|home" }]],
+    inline_keyboard: [[{ text: t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }]],
   };
   return { locale, t, tenant, mainMenuKeyboard };
 }
@@ -55,7 +59,6 @@ export function createAiGenerateConversation(deps: AiGenerateConversationDeps) {
       const answer = await conversation.waitFor("message");
       const brief = answer.message.text;
       if (brief === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: mainMenuKeyboard });
         return;
       }
       if (brief === undefined) continue;

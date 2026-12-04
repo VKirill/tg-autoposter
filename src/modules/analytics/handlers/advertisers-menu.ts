@@ -5,7 +5,11 @@ import { DateTime } from "luxon";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  MAIN_MENU_CALLBACK,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext, type TenantRole } from "../../../shared/index.js";
 import { isValidInn } from "../models/inn.js";
 import { formatMoney } from "../models/money.js";
@@ -105,7 +109,7 @@ async function askText(
   t: T,
   prompt: string,
   options: { allowSkip: boolean; allowClear?: boolean },
-): Promise<string | null | "cancel"> {
+): Promise<string | null | "cancel" | "cancel-command"> {
   const extra: InlineKeyboardButton[] = [];
   if (options.allowSkip) extra.push({ text: t("analytics-btn-skip"), callback_data: cb(0, "sk") });
   if (options.allowClear)
@@ -116,7 +120,8 @@ async function askText(
     const input = await conversation.waitUntil(isWizardUpdate);
     const data = input.callbackQuery?.data;
     if (input.callbackQuery) await input.answerCallbackQuery();
-    if (input.message?.text === "/cancel" || data === AV_CANCEL) return "cancel";
+    if (input.message?.text === "/cancel") return "cancel-command";
+    if (data === AV_CANCEL) return "cancel";
     if (options.allowSkip && data === cb(0, "sk")) return null;
     if (options.allowClear && data === cb(0, "cl")) return null;
     const text = input.message?.text?.trim();
@@ -137,16 +142,19 @@ export function createAdvertiserCreateConversation(deps: AdvertisersMenuDeps) {
     const name = await askText(conversation, ctx, t, t("analytics-ask-adv-name"), {
       allowSkip: false,
     });
+    if (name === "cancel-command") return;
     if (name === "cancel" || name === null) return cancel(ctx, t);
     const legalName = await askText(conversation, ctx, t, t("analytics-ask-adv-legal"), {
       allowSkip: true,
     });
+    if (legalName === "cancel-command") return;
     if (legalName === "cancel") return cancel(ctx, t);
     let inn: string | null = null;
     for (;;) {
       const answer = await askText(conversation, ctx, t, t("analytics-ask-adv-inn"), {
         allowSkip: true,
       });
+      if (answer === "cancel-command") return;
       if (answer === "cancel") return cancel(ctx, t);
       if (answer === null || isValidInn(answer)) {
         inn = answer;
@@ -157,6 +165,7 @@ export function createAdvertiserCreateConversation(deps: AdvertisersMenuDeps) {
     const contact = await askText(conversation, ctx, t, t("analytics-ask-adv-contact"), {
       allowSkip: true,
     });
+    if (contact === "cancel-command") return;
     if (contact === "cancel") return cancel(ctx, t);
     const result = await conversation.external(() =>
       deps.advertisers.create(tenant, { name, legalName, inn, contact }),
@@ -188,6 +197,7 @@ export function createAdvertiserEditConversation(deps: AdvertisersMenuDeps) {
         allowSkip: false,
         allowClear: arg.field !== "name",
       });
+      if (answer === "cancel-command") return;
       if (answer === "cancel") return cancel(ctx, t);
       const result = await conversation.external(() =>
         deps.advertisers.update(tenant, arg.advertiserNo, arg.field, answer),
@@ -244,7 +254,7 @@ export function registerAdvertisersMenu(
     rows.push([
       { text: ctx.t("analytics-btn-marking"), callback_data: encodeCallbackData("mk", 0, "l") },
     ]);
-    rows.push([{ text: ctx.t("common-btn-back"), callback_data: "mm|home" }]);
+    rows.push([{ text: ctx.t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }]);
     const text =
       list.total === 0
         ? `${ctx.t("analytics-advertisers-title", { count: 0 })}\n${ctx.t("analytics-advertisers-empty")}`

@@ -139,7 +139,8 @@ export function createFinanceEntryConversation(deps: FinanceCommandsDeps) {
       const input = await conversation.waitUntil(isWizardUpdate);
       const data = input.callbackQuery?.data ?? "";
       if (input.callbackQuery) await input.answerCallbackQuery();
-      if (input.message?.text === "/cancel" || data === FE_CANCEL) {
+      if (input.message?.text === "/cancel") return;
+      if (data === FE_CANCEL) {
         await ctx.reply(t("common-cancelled"));
         return;
       }

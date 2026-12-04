@@ -62,7 +62,6 @@ export function createRepeatConversation(deps: RepeatConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("posts-duration-cancelled"));
         return;
       }
       let rule: RepeatRule | null = null;

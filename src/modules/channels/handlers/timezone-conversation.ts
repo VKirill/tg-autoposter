@@ -1,7 +1,11 @@
 import type { Conversation } from "@grammyjs/conversations";
 
 import type { I18n } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import type { TenantContext } from "../../../shared/index.js";
 import { isValidTimeZone } from "../models/timezones.js";
 import type { ChannelService } from "../services/channel-service.js";
@@ -37,10 +41,11 @@ export function createTimezoneConversation(deps: { service: ChannelService; i18n
 
     await ctx.reply(t("channels-timezone-ask"));
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
+      const answer = await conversation.waitFor("message:text", {
+        otherwise: answerStaleCallback,
+      });
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"));
         return;
       }
       const valid = isValidTimeZone(text);

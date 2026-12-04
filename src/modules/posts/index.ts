@@ -172,6 +172,8 @@ export interface PostsApi {
   readonly replaceContent: DraftService["replaceContent"];
   /** Enters the normal content-edit flow for the acting user (Task 33). */
   readonly startContentEdit: PostEditingApi["startContentEdit"];
+  /** Clears waiting edit/note capture modes of one user; true when anything was cleared. */
+  readonly clearCaptureInput: (botId: string, userId: number) => Promise<boolean>;
   /** Stores the selected long-post format in `post.options` (Task 33). */
   readonly setLongFormat: (
     tenant: TenantContext,
@@ -615,6 +617,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       refreshPreview: editing.refreshPreview,
       replaceContent: drafts.replaceContent,
       startContentEdit: editing.startContentEdit,
+      clearCaptureInput: flow.clear,
       async setLongFormat(tenant, postId, format) {
         const post = await postRepository.findPostById(deps.db, tenant.tenantId, postId);
         if (!post) return err(postErrors.notFound());

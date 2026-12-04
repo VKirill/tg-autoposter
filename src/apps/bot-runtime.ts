@@ -434,6 +434,19 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
       admin.composer,
       posts.composer,
     ],
+    resetWaitingStates: async (ctx) => {
+      const userId = ctx.from?.id;
+      if (userId === undefined) return false;
+      const botId = ctx.botRecord.id;
+      const pending = await pendingInput.peek(botId, userId);
+      await pendingInput.clear(botId, userId);
+      const clearedCapture = await posts.api.clearCaptureInput(botId, userId);
+      return {
+        cleared: pending !== null || clearedCapture,
+        removeReplyKeyboard: pending?.kind === "add-channel",
+      };
+    },
+    openMainMenu: (ctx, options) => renderMainMenu(ctx, menuRegistry, options),
   });
   deps.registry.setInstaller(pipeline.install);
 

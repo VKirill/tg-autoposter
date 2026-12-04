@@ -40,7 +40,6 @@ export function createButtonsConversation(deps: TemplateConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text;
       if (text.trim() === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       const parsed = parseButtonLines(text);

@@ -124,13 +124,16 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
       return conversation.waitUntil(isWizardUpdate);
     }
 
-    async function cancelWizard(draftId: string | null): Promise<void> {
+    async function cancelWizard(
+      draftId: string | null,
+      options: { readonly reply?: boolean } = {},
+    ): Promise<void> {
       if (draftId) {
         await conversation.external(async () => {
           await deps.broadcasts.discardDraft(tenant, draftId);
         });
       }
-      await ctx.reply(t("common-cancelled"));
+      if (options.reply !== false) await ctx.reply(t("common-cancelled"));
     }
 
     await ctx.reply(t("audience-broadcast-send-content"), {
@@ -152,7 +155,7 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         continue;
       }
       if (message.text === "/cancel") {
-        await cancelWizard(null);
+        await cancelWizard(null, { reply: false });
         return;
       }
       if (message.media_group_id) {
@@ -218,6 +221,10 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         return;
       }
       if (!data) {
+        if (input.message?.text === "/cancel") {
+          await cancelWizard(draft.id, { reply: false });
+          return;
+        }
         await input.reply(channelText(t, audienceCount), {
           reply_markup: channelKeyboard(t, channels, selectedIds),
         });
@@ -286,7 +293,7 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         continue;
       }
       if (text === "/cancel") {
-        await cancelWizard(draft.id);
+        await cancelWizard(draft.id, { reply: false });
         return;
       }
       const now = await conversation.external(() => clock.nowMs());
@@ -322,6 +329,10 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         return;
       }
       if (data !== cb("go")) {
+        if (input.message?.text === "/cancel") {
+          await cancelWizard(draft.id, { reply: false });
+          return;
+        }
         if (input.callbackQuery) await input.answerCallbackQuery();
         continue;
       }

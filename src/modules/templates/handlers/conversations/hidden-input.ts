@@ -64,7 +64,6 @@ export function createHiddenConversation(deps: InteractionConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       const parsed = parseHiddenButtonText(text, t("templates-hidden-default-button"));
@@ -85,7 +84,6 @@ export function createHiddenConversation(deps: InteractionConversationDeps) {
       const answer = await conversation.waitFor("message");
       const message = answer.message;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       if (message.text === undefined || message.text.length > HIDDEN_TEXT_MAX_UNITS) {

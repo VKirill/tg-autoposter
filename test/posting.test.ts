@@ -12,7 +12,9 @@ import {
   createBotRateLimiter,
   createRedisConnection,
 } from "../src/infrastructure/queue/index.js";
+import type { ChannelsApi, TenantDirectory } from "../src/modules/channels/index.js";
 import type { ChannelRow } from "../src/modules/channels/schema.js";
+import { createPostsModule } from "../src/modules/posts/index.js";
 import { posts, slots, type PostRow } from "../src/modules/posts/schema.js";
 import { createManualClock, MINUTE_MS, type ManualClock } from "../src/shared/index.js";
 import { TEST_REDIS_URL } from "./setup/services.js";
@@ -475,6 +477,38 @@ describe("editing and notes", () => {
     await send(env, bot, photoUpdate(OWNER, { caption: `Other ${marker}` }));
     expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("posts-edit-media-unsupported"));
     expect(channelCalls("editMessageCaption")).toHaveLength(0);
+  });
+
+  it("14c. clearing capture input keeps the next text a new draft", async () => {
+    const original = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${original.number}|edit`);
+
+    const redis = createRedisConnection({ url: TEST_REDIS_URL, logger, role: "queue" });
+    try {
+      const postsApi = createPostsModule({
+        db: db(),
+        redis,
+        logger,
+        i18n,
+        queues: { publish: posting.publish, postLifecycle: posting.lifecycle },
+        channels: {} as unknown as ChannelsApi,
+        tenantDirectory: {} as unknown as TenantDirectory,
+        getBotApi: () => Promise.resolve(null),
+        rateLimiter: { acquire: () => Promise.resolve({ ok: true }) },
+      }).api;
+      expect(await postsApi.clearCaptureInput(channel.botId, OWNER.id)).toBe(true);
+    } finally {
+      await closeRedis(redis);
+    }
+
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(async () => {
+      const latest = await latestPost(db());
+      return latest && latest.id !== original.id ? latest : null;
+    });
+    expect(fresh.status).toBe("draft");
+    expect((await noteById(db(), fresh.noteId ?? "")).content.text).toBe(`Fresh ${marker}`);
+    expect((await noteById(db(), original.noteId ?? "")).content.text).toBe(`Hello ${marker}`);
   });
 
   it("15. /newdraft saves a note; /note<N> → use creates a new draft", async () => {

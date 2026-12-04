@@ -55,7 +55,7 @@ import {
 export { ADMIN_COMMANDS, BOT_COMMANDS, type BotCommandSpec } from "./models/bot-commands.js";
 export { BOT_STATUSES, type BotStatus } from "./models/bot.js";
 export { decidePrimaryAccess, type PrimaryAccessDecision } from "./models/primary-access.js";
-export { MAIN_MENU_CALLBACK, renderMainMenu } from "./handlers/main-menu.js";
+export { renderMainMenu } from "./handlers/main-menu.js";
 export type { AccessService, MemberResolver } from "./services/access-service.js";
 export {
   applyBotCommands,

@@ -59,7 +59,6 @@ export function createNoteRenameConversation(deps: { i18n: I18n; notes: NoteServ
     const answer = await conversation.waitFor("message:text");
     const text = answer.message.text;
     if (text.trim() === "/cancel") {
-      await answer.reply(t("common-cancelled"));
       return;
     }
     const reply = await conversation.external(async () => {

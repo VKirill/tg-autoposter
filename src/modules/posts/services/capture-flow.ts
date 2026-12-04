@@ -39,6 +39,8 @@ export interface CaptureFlow {
   resendPreview(input: Omit<CaptureInput, "content">, postId: string): Promise<boolean>;
   setEditMode(tenant: TenantContext, postId: string): Promise<void>;
   setNoteMode(tenant: TenantContext): Promise<void>;
+  /** Clears both capture modes; true when at least one mode was active. */
+  clear(botId: string, userId: number): Promise<boolean>;
 }
 
 export interface CaptureFlowDeps {
@@ -128,6 +130,16 @@ export function createCaptureFlow(deps: CaptureFlowDeps): CaptureFlow {
         "EX",
         MODE_TTL_S,
       );
+    },
+
+    async clear(botId, userId) {
+      const deletedCount = await redis.del(
+        editModeKey(botId, userId),
+        captureModeKey(botId, userId),
+      );
+      const cleared = deletedCount > 0;
+      log.debug({ botId, cleared }, "posts capture modes cleared");
+      return cleared;
     },
   };
   return flow;

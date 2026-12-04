@@ -98,7 +98,8 @@ export function createLabelTemplateConversation(deps: MarkingSettingsDeps) {
       const input = await conversation.waitUntil(isWizardUpdate);
       const data = input.callbackQuery?.data;
       if (input.callbackQuery) await input.answerCallbackQuery();
-      if (input.message?.text === "/cancel" || data === MK_CANCEL) {
+      if (input.message?.text === "/cancel") return;
+      if (data === MK_CANCEL) {
         await ctx.reply(t("common-cancelled"));
         return;
       }

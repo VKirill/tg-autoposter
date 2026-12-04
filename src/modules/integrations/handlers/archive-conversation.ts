@@ -70,7 +70,6 @@ export function createArchiveConversation(deps: ArchiveConversationDeps) {
         continue;
       }
       if (input.message?.text === "/cancel") {
-        await input.reply(t("common-cancelled"));
         return;
       }
 

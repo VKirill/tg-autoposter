@@ -100,8 +100,8 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
     const tenant = actorOf(arg);
     const waitWizard = () => conversation.waitUntil(isWizardUpdate);
 
-    async function stop(): Promise<false> {
-      await ctx.reply(t("analytics-ad-cancelled"));
+    async function stop(options: { readonly reply?: boolean } = {}): Promise<false> {
+      if (options.reply !== false) await ctx.reply(t("analytics-ad-cancelled"));
       return false;
     }
 
@@ -119,7 +119,11 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
+          await answerCb(input);
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
           await answerCb(input);
           return stop();
         }
@@ -157,7 +161,10 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       }
     }
 
-    async function askText(prompt: string, allowSkip: boolean): Promise<string | null | "cancel"> {
+    async function askText(
+      prompt: string,
+      allowSkip: boolean,
+    ): Promise<string | null | "cancel" | "cancel-command"> {
       await ctx.reply(prompt, {
         reply_markup: promptKeyboard(
           t,
@@ -167,7 +174,11 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
+          await answerCb(input);
+          return "cancel-command";
+        }
+        if (data === AD_CANCEL) {
           await answerCb(input);
           return "cancel";
         }
@@ -181,14 +192,17 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       }
     }
 
-    async function newAdvertiser(): Promise<string | null | "cancel"> {
+    async function newAdvertiser(): Promise<string | null | "cancel" | "cancel-command"> {
       const name = await askText(t("analytics-ask-adv-name"), false);
+      if (name === "cancel-command") return "cancel-command";
       if (name === "cancel" || name === null) return "cancel";
       const legalName = await askText(t("analytics-ask-adv-legal"), true);
+      if (legalName === "cancel-command") return "cancel-command";
       if (legalName === "cancel") return "cancel";
       let inn: string | null = null;
       for (;;) {
         const answer = await askText(t("analytics-ask-adv-inn"), true);
+        if (answer === "cancel-command") return "cancel-command";
         if (answer === "cancel") return "cancel";
         if (answer === null || isValidInn(answer)) {
           inn = answer;
@@ -197,6 +211,7 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
         await ctx.reply(t("analytics-inn-invalid"));
       }
       const contact = await askText(t("analytics-ask-adv-contact"), true);
+      if (contact === "cancel-command") return "cancel-command";
       if (contact === "cancel") return "cancel";
       const created = await conversation.external(() =>
         deps.advertisers.create(tenant, { name, legalName, inn, contact }),
@@ -233,7 +248,11 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
+          await answerCb(input);
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
           await answerCb(input);
           return stop();
         }
@@ -242,6 +261,7 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
         if (data === convoCb("an")) {
           await answerCb(input);
           const created = await newAdvertiser();
+          if (created === "cancel-command") return stop({ reply: false });
           if (created === "cancel") return stop();
           if (created !== null) advertiserId = created;
         } else {
@@ -280,7 +300,11 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
+          await answerCb(input);
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
           await answerCb(input);
           return stop();
         }

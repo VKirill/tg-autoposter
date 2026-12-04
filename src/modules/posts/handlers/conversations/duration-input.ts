@@ -54,7 +54,6 @@ export function createDurationConversation(deps: DurationConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("posts-duration-cancelled"));
         return;
       }
       const minutes = parseDurationMinutes(text);

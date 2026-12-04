@@ -24,7 +24,6 @@ export function createReactionsConversation(deps: TemplateConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       const parsed = parseReactions(text);

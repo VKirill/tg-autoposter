@@ -2,7 +2,7 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 import { DateTime } from "luxon";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { MAIN_MENU_CALLBACK, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView, TenantDirectory } from "../../channels/index.js";
 import type { FinanceService } from "../services/finance-service.js";
@@ -99,7 +99,7 @@ export function registerStatisticMenu(
         ...channels.map((channel) => [
           { text: channel.title.slice(0, 55), callback_data: cb(channel.number, "c") },
         ]),
-        [{ text: ctx.t("common-btn-back"), callback_data: "mm|home" }],
+        [{ text: ctx.t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }],
       ],
     });
   }

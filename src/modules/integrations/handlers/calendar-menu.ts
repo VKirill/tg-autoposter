@@ -222,7 +222,6 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
 
     if (ctx.message.text.trim() === "/cancel") {
       await deps.pendingInput.clear(botId, userId);
-      await ctx.reply(ctx.t("common-cancelled"));
       return;
     }
     if (!ctx.tenant || ctx.message.text.trim().startsWith("/")) return next();

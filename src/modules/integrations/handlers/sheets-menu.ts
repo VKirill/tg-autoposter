@@ -109,7 +109,6 @@ export function createSheetsConnectConversation(deps: SheetsMenuDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"));
         return;
       }
       if (!deps.sheets.parseSpreadsheetId(text)) {

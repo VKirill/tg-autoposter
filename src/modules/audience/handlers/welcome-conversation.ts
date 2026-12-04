@@ -78,7 +78,6 @@ export function createWelcomeConversation(deps: WelcomeConversationDeps) {
       const answer = await conversation.waitFor("message");
       const message = answer.message;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       if (message.media_group_id) {

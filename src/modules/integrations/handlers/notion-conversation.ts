@@ -68,7 +68,6 @@ async function captureToken(
     const answer = await conversation.waitFor("message:text");
     const token = answer.message.text.trim();
     if (token === "/cancel") {
-      await answer.reply(t("common-cancelled"));
       return false;
     }
 
@@ -146,7 +145,6 @@ async function waitForPageAndImport(
 
     const input = answer.message?.text?.trim() ?? "";
     if (input === "/cancel") {
-      await answer.reply(t("common-cancelled"));
       return;
     }
     const error = await conversation.external(async () => {

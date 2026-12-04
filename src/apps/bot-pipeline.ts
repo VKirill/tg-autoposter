@@ -15,6 +15,11 @@ import {
 } from "../infrastructure/telegram/index.js";
 import type { TenantsModule } from "../modules/tenants/index.js";
 import { DomainError, type TenantContext } from "../shared/index.js";
+import {
+  createDialogEscapeMiddleware,
+  type OpenMainMenu,
+  type ResetWaitingStates,
+} from "./dialog-escape.js";
 
 export interface BotPipelineDeps {
   readonly i18n: I18n;
@@ -28,6 +33,10 @@ export interface BotPipelineDeps {
   readonly publicComposers: readonly Composer<BotContext>[];
   /** Feature module composers in the documented order (index.md, Modules). */
   readonly moduleComposers: readonly Composer<BotContext>[];
+  /** Clears non-conversation input waits before a command or navigation action. */
+  readonly resetWaitingStates: ResetWaitingStates;
+  /** Opens the tenants main menu after a cancel action. */
+  readonly openMainMenu: OpenMainMenu;
 }
 
 /** Turns any handler failure into a short answer; never rethrows. */
@@ -99,10 +108,6 @@ export function createBotPipeline(deps: BotPipelineDeps): { install: BotInstalle
     bot.use(createContextExtrasMiddleware({ record, i18n, logger }));
     bot.use(createErrorBoundary());
     bot.use(tenants.userMiddleware);
-    if (record.kind === "primary") bot.use(tenants.onboardingComposer);
-    bot.use(tenants.preAccessComposer);
-    for (const composer of deps.publicComposers) bot.use(composer);
-    bot.use(tenants.accessMiddleware);
     bot.use(
       conversations<BotContext, BotConversationContext>({
         storage: conversationStorageFor(redis, record.id),
@@ -115,8 +120,25 @@ export function createBotPipeline(deps: BotPipelineDeps): { install: BotInstalle
         },
       }),
     );
+    bot.use(
+      createDialogEscapeMiddleware({
+        resetWaitingStates: deps.resetWaitingStates,
+        openMainMenu: deps.openMainMenu,
+      }),
+    );
+    if (record.kind === "primary") bot.use(tenants.onboardingComposer);
+    bot.use(tenants.preAccessComposer);
+    for (const composer of deps.publicComposers) bot.use(composer);
+    bot.use(tenants.accessMiddleware);
     bot.use(tenants.composer);
     for (const composer of deps.moduleComposers) bot.use(composer);
+
+    bot.on("callback_query", async (ctx) => {
+      const data = ctx.callbackQuery?.data;
+      const prefix = data?.includes("|") ? (data.split("|", 1)[0] ?? "unknown") : "unknown";
+      await ctx.answerCallbackQuery({ text: ctx.t("common-error-expired") }).catch(() => undefined);
+      ctx.log.debug({ prefix }, "unhandled callback answered");
+    });
 
     bot.catch((error) => {
       logger.error(

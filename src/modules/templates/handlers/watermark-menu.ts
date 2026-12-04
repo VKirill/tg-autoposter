@@ -171,7 +171,6 @@ export function createWatermarkTextConversation(deps: WatermarkMenuDeps) {
       const answer = await conversation.waitFor("message");
       const text = answer.message.text?.trim();
       if (answer.message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: back });
         return;
       }
       if (!text || text.length > 64) {
@@ -219,7 +218,6 @@ export function createWatermarkImageConversation(deps: WatermarkMenuDeps) {
       const answer = await conversation.waitFor("message");
       const message = answer.message;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: back });
         return;
       }
       if (message.photo) {

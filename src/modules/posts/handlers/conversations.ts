@@ -74,7 +74,6 @@ export function createDateTimeConversation(deps: ConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"));
         return;
       }
       const now = await conversation.external(() => deps.clock.nowMs());
@@ -115,7 +114,6 @@ export function createSlotAddConversation(deps: ConversationDeps) {
       const answer = await conversation.waitFor("message:text");
       const text = answer.message.text.trim();
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"));
         return;
       }
       const spec = parseSlotSpec(text);

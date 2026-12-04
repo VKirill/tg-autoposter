@@ -3,13 +3,13 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 
 import {
   describeTelegramError,
+  MAIN_MENU_CALLBACK,
   type BotContext,
   type BotRegistry,
   type PendingInputStore,
 } from "../../../infrastructure/telegram/index.js";
 import type { BotService, BotView } from "../services/bot-service.js";
 import { ROTATE_TOKEN_INPUT } from "./language.js";
-import { MAIN_MENU_CALLBACK } from "./main-menu.js";
 
 export interface BotSettingsDeps {
   readonly bots: BotService;
@@ -172,6 +172,10 @@ export function createBotSettingsComposer(deps: BotSettingsDeps): Composer<BotCo
     const botId = ctx.botRecord.id;
     const pending = await pendingInput.peek(botId, ctx.from.id);
     if (pending?.kind !== ROTATE_TOKEN_INPUT || pending.ref !== botId || !ctx.tenant) {
+      return next();
+    }
+    if (ctx.message.text.startsWith("/")) {
+      ctx.log.debug("rotate-token input ignored: command");
       return next();
     }
     await pendingInput.take(botId, ctx.from.id);

@@ -20,6 +20,7 @@ export const BOT_COMMANDS: readonly BotCommandSpec[] = [
   { command: "updatebot", descriptionKey: "tenants-cmd-updatebot" },
   { command: "lang", descriptionKey: "tenants-cmd-lang" },
   { command: "help", descriptionKey: "tenants-cmd-help" },
+  { command: "cancel", descriptionKey: "tenants-cmd-cancel" },
 ];
 
 /** Extra commands visible only to instance admins in their own chats. */

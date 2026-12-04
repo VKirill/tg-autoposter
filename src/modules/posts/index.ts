@@ -223,6 +223,8 @@ export interface PostsModuleDeps {
   readonly rateLimiter: BotRateLimiter;
   /** Pin/unpin/auto-delete hooks; defaults to the lifecycle service. */
   readonly followUps?: PostFollowUps;
+  /** Opens the tenant main menu; wired by the composition root. */
+  readonly openMainMenu?: (ctx: BotContext) => Promise<void>;
   readonly clock?: Clock;
 }
 
@@ -492,6 +494,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     batch,
     redis: deps.redis,
     channels: deps.channels,
+    ...(deps.openMainMenu ? { openMainMenu: deps.openMainMenu } : {}),
     i18n: deps.i18n,
     clock,
     logger,

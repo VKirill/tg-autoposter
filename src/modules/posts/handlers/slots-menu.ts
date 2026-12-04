@@ -1,7 +1,12 @@
 import type { Composer } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  backRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { SlotRow } from "../schema.js";
 import type { PostHandlerDeps } from "./composer.js";
@@ -16,7 +21,9 @@ const REMOVE_PER_ROW = 3;
 
 const slotCb = (channelNo: number, arg: string) => encodeCallbackData("sl", channelNo, arg);
 
-function describeSlots(ctx: BotContext, slots: readonly SlotRow[]): string[] {
+type SlotsViewDeps = Pick<PostHandlerDeps, "slots" | "channels">;
+
+function describeSlots(ctx: BotConversationContext, slots: readonly SlotRow[]): string[] {
   const lines: string[] = [];
   for (const profile of ["regular", "ad"] as const) {
     const ofProfile = slots.filter((slot) => slot.profile === profile);
@@ -33,6 +40,51 @@ function describeSlots(ctx: BotContext, slots: readonly SlotRow[]): string[] {
   return lines;
 }
 
+async function navigationRow(
+  ctx: BotConversationContext,
+  deps: SlotsViewDeps,
+  tenant: TenantContext,
+): Promise<InlineKeyboardButton[]> {
+  const managed = await deps.channels.listChannelsWithPermission(tenant, "manage_channel");
+  return managed.length > 1 ? backRow(ctx.t, slotCb(0, "list")) : mainMenuRow(ctx.t);
+}
+
+/** The weekly slot grid of one channel, with Back only when a chooser exists. */
+export async function renderSlotsChannel(
+  ctx: BotConversationContext,
+  deps: SlotsViewDeps,
+  tenant: TenantContext,
+  channelNo: number,
+): Promise<void> {
+  const result = await deps.slots.listSlots(tenant, channelNo);
+  if (!result.ok) {
+    if (ctx.callbackQuery) await alertError(ctx, result.error);
+    else {
+      await ctx.reply(ctx.t(result.error.messageKey), {
+        reply_markup: { inline_keyboard: [mainMenuRow(ctx.t)] },
+      });
+    }
+    return;
+  }
+  const { channel, slots: rows } = result.value;
+  const text = [
+    ctx.t("posts-slots-title", { channel: channel.title, timezone: channel.timezone }),
+    ...(rows.length === 0 ? [ctx.t("posts-slots-empty")] : describeSlots(ctx, rows)),
+  ].join("\n");
+  const keyboard: InlineKeyboardButton[][] = [
+    [{ text: `➕ ${ctx.t("posts-btn-add-slots")}`, callback_data: slotCb(channelNo, "add") }],
+  ];
+  const removable = rows.slice(0, MAX_REMOVE_BUTTONS).map((slot) => ({
+    text: `🗑 ${weekdayName(slot.weekday, ctx.locale)} ${formatMinute(slot.minuteOfDay)}${slot.profile === "ad" ? " ₽" : ""}`,
+    callback_data: slotCb(channelNo, `rm.${uuidToHex(slot.id)}`),
+  }));
+  for (let index = 0; index < removable.length; index += REMOVE_PER_ROW) {
+    keyboard.push(removable.slice(index, index + REMOVE_PER_ROW));
+  }
+  keyboard.push(await navigationRow(ctx, deps, tenant));
+  await showMenu(ctx, text, { inline_keyboard: keyboard });
+}
+
 /** `/slots`: the weekly publishing grid of each channel the user manages. */
 export function registerSlotsMenu(composer: Composer<BotContext>, deps: PostHandlerDeps): void {
   const { slots, channels } = deps;
@@ -41,51 +93,23 @@ export function registerSlotsMenu(composer: Composer<BotContext>, deps: PostHand
     const managed = await channels.listChannelsWithPermission(tenant, "manage_channel");
     const only = managed.length === 1 ? managed[0] : undefined;
     if (only) {
-      await renderChannel(ctx, tenant, only.number, false);
+      await renderSlotsChannel(ctx, deps, tenant, only.number);
       return;
     }
     if (managed.length === 0) {
-      await showMenu(ctx, ctx.t("channels-list-empty"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("channels-list-empty"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
       return;
     }
     await showMenu(ctx, ctx.t("posts-slots-menu-label"), {
-      inline_keyboard: managed.map((channel) => [
-        { text: channel.title, callback_data: slotCb(channel.number, "show") },
-      ]),
+      inline_keyboard: [
+        ...managed.map((channel) => [
+          { text: channel.title, callback_data: slotCb(channel.number, "show") },
+        ]),
+        mainMenuRow(ctx.t),
+      ],
     });
-  }
-
-  async function renderChannel(
-    ctx: BotContext,
-    tenant: TenantContext,
-    channelNo: number,
-    withBack: boolean,
-  ): Promise<void> {
-    const result = await slots.listSlots(tenant, channelNo);
-    if (!result.ok) {
-      if (ctx.callbackQuery) await alertError(ctx, result.error);
-      else await ctx.reply(ctx.t(result.error.messageKey));
-      return;
-    }
-    const { channel, slots: rows } = result.value;
-    const text = [
-      ctx.t("posts-slots-title", { channel: channel.title, timezone: channel.timezone }),
-      ...(rows.length === 0 ? [ctx.t("posts-slots-empty")] : describeSlots(ctx, rows)),
-    ].join("\n");
-    const keyboard: InlineKeyboardButton[][] = [
-      [{ text: `➕ ${ctx.t("posts-btn-add-slots")}`, callback_data: slotCb(channelNo, "add") }],
-    ];
-    const removable = rows.slice(0, MAX_REMOVE_BUTTONS).map((slot) => ({
-      text: `🗑 ${weekdayName(slot.weekday, ctx.locale)} ${formatMinute(slot.minuteOfDay)}${slot.profile === "ad" ? " ₽" : ""}`,
-      callback_data: slotCb(channelNo, `rm.${uuidToHex(slot.id)}`),
-    }));
-    for (let index = 0; index < removable.length; index += REMOVE_PER_ROW) {
-      keyboard.push(removable.slice(index, index + REMOVE_PER_ROW));
-    }
-    if (withBack) {
-      keyboard.push([{ text: ctx.t("common-btn-back"), callback_data: slotCb(0, "list") }]);
-    }
-    await showMenu(ctx, text, { inline_keyboard: keyboard });
   }
 
   composer.chatType("private").command("slots", async (ctx) => {
@@ -103,6 +127,7 @@ export function registerSlotsMenu(composer: Composer<BotContext>, deps: PostHand
     const arg = ctx.match[2] ?? "";
     if (arg === "list") {
       await ctx.answerCallbackQuery();
+      ctx.log.debug({ screen: "slots", origin: "channel-chooser" }, "posts back");
       await renderList(ctx, tenant);
       return;
     }
@@ -112,7 +137,7 @@ export function registerSlotsMenu(composer: Composer<BotContext>, deps: PostHand
     }
     if (arg === "show") {
       await ctx.answerCallbackQuery();
-      await renderChannel(ctx, tenant, channelNo, true);
+      await renderSlotsChannel(ctx, deps, tenant, channelNo);
       return;
     }
     if (arg === "add") {
@@ -142,7 +167,7 @@ export function registerSlotsMenu(composer: Composer<BotContext>, deps: PostHand
         return;
       }
       await ctx.answerCallbackQuery();
-      await renderChannel(ctx, tenant, channelNo, true);
+      await renderSlotsChannel(ctx, deps, tenant, channelNo);
       return;
     }
     await ctx.answerCallbackQuery({ text: ctx.t("common-error-expired") });

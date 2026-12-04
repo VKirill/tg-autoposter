@@ -3,7 +3,12 @@ import type { InlineKeyboardButton } from "grammy/types";
 import type { Redis } from "ioredis";
 import { DateTime } from "luxon";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  backRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import { DELETE_WINDOW_MINUTES } from "../models/post-lifecycle.js";
 import { BATCH_LIMIT, createBatchSelection } from "../services/batch-selection.js";
@@ -69,90 +74,94 @@ export interface BatchMenuDeps {
   readonly queries: Pick<PostQueryService, "listPlan" | "getCard">;
 }
 
+/** The batch-selection page; shared by batch actions and dialog cancellation. */
+export async function renderBatchPage(
+  ctx: BotConversationContext,
+  deps: BatchMenuDeps,
+  tenant: TenantContext,
+  channelNo: number,
+  page: number,
+): Promise<void> {
+  const plan = await deps.queries.listPlan(tenant, channelNo, page);
+  if (!plan) {
+    await showMenu(ctx, ctx.t("channels-error-not-found"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
+    return;
+  }
+  const selected = new Set(
+    await createBatchSelection(deps.redis, tenant.botId, tenant.actorTelegramId).list(),
+  );
+  const rows: InlineKeyboardButton[][] = [];
+  for (const { post, note } of plan.items) {
+    if (!post.publishAt) continue;
+    const when = DateTime.fromJSDate(post.publishAt, { zone: plan.channel.timezone }).toFormat(
+      "dd.LL HH:mm",
+    );
+    // Titles only: the post body never goes into buttons.
+    const title = note?.title ? " · " + note.title.slice(0, TITLE_LENGTH) : "";
+    rows.push([
+      {
+        text: `${selected.has(post.number) ? "✅" : "⬜"} ${when} /post${post.number}${title}`,
+        callback_data: encodeCallbackData("bt", post.number, String(plan.page)),
+      },
+    ]);
+  }
+  if (plan.pages > 1) {
+    const paging: InlineKeyboardButton[] = [];
+    if (plan.page > 0) paging.push({ text: "‹", callback_data: pageCb(channelNo, plan.page - 1) });
+    if (plan.page < plan.pages - 1) {
+      paging.push({ text: "›", callback_data: pageCb(channelNo, plan.page + 1) });
+    }
+    rows.push(paging);
+  }
+  const shift = (delta: number) => ({
+    text: shiftLabel(ctx.t, delta),
+    callback_data: actionCb(channelNo, `sh.${delta}`),
+  });
+  rows.push(
+    [shift(-60), shift(60), shift(-1440), shift(1440), shift(10080)],
+    [{ text: ctx.t("posts-batch-shift-custom"), callback_data: actionCb(channelNo, "sh.c") }],
+    [
+      { text: ctx.t("posts-batch-pin-on"), callback_data: actionCb(channelNo, "op.pin1") },
+      { text: ctx.t("posts-batch-pin-off"), callback_data: actionCb(channelNo, "op.pin0") },
+    ],
+    [
+      {
+        text: ctx.t("posts-batch-delete-after", { duration: durationLabel(ctx.t, 1440) }),
+        callback_data: actionCb(channelNo, "op.dl.1440"),
+      },
+      {
+        text: ctx.t("posts-batch-delete-after", {
+          duration: durationLabel(ctx.t, DELETE_WINDOW_MINUTES),
+        }),
+        callback_data: actionCb(channelNo, `op.dl.${DELETE_WINDOW_MINUTES}`),
+      },
+      { text: ctx.t("posts-batch-delete-off"), callback_data: actionCb(channelNo, "op.dl.0") },
+    ],
+    [
+      { text: ctx.t("posts-batch-silent-on"), callback_data: actionCb(channelNo, "op.sil1") },
+      { text: ctx.t("posts-batch-silent-off"), callback_data: actionCb(channelNo, "op.sil0") },
+    ],
+    [
+      { text: ctx.t("posts-batch-cancel"), callback_data: actionCb(channelNo, "cx") },
+      { text: ctx.t("posts-batch-clear"), callback_data: actionCb(channelNo, "clr") },
+    ],
+    [{ text: ctx.t("posts-batch-done"), callback_data: actionCb(channelNo, "done") }],
+  );
+  const header = ctx.t("posts-batch-selected", { count: selected.size, limit: BATCH_LIMIT });
+  await showMenu(ctx, `${ctx.t("posts-plan-title", { channel: plan.channel.title })}\n${header}`, {
+    inline_keyboard: rows.filter((row) => row.length > 0),
+  });
+}
+
 /** `bm|`, `bt|`, `ba|`: select several scheduled posts and change them together. */
 export function registerBatchMenu(composer: Composer<BotContext>, deps: BatchMenuDeps): void {
   const selectionFor = (tenant: TenantContext) =>
     createBatchSelection(deps.redis, tenant.botId, tenant.actorTelegramId);
 
-  async function renderPage(
-    ctx: BotContext,
-    tenant: TenantContext,
-    channelNo: number,
-    page: number,
-  ): Promise<void> {
-    const plan = await deps.queries.listPlan(tenant, channelNo, page);
-    if (!plan) {
-      await showMenu(ctx, ctx.t("channels-error-not-found"), { inline_keyboard: [] });
-      return;
-    }
-    const selected = new Set(await selectionFor(tenant).list());
-    const rows: InlineKeyboardButton[][] = [];
-    for (const { post, note } of plan.items) {
-      if (!post.publishAt) continue;
-      const when = DateTime.fromJSDate(post.publishAt, { zone: plan.channel.timezone }).toFormat(
-        "dd.LL HH:mm",
-      );
-      // Titles only: the post body never goes into buttons.
-      const title = note?.title ? " · " + note.title.slice(0, TITLE_LENGTH) : "";
-      rows.push([
-        {
-          text: `${selected.has(post.number) ? "✅" : "⬜"} ${when} /post${post.number}${title}`,
-          callback_data: encodeCallbackData("bt", post.number, String(plan.page)),
-        },
-      ]);
-    }
-    if (plan.pages > 1) {
-      const paging: InlineKeyboardButton[] = [];
-      if (plan.page > 0)
-        paging.push({ text: "‹", callback_data: pageCb(channelNo, plan.page - 1) });
-      if (plan.page < plan.pages - 1) {
-        paging.push({ text: "›", callback_data: pageCb(channelNo, plan.page + 1) });
-      }
-      rows.push(paging);
-    }
-    const shift = (delta: number) => ({
-      text: shiftLabel(ctx.t, delta),
-      callback_data: actionCb(channelNo, `sh.${delta}`),
-    });
-    rows.push(
-      [shift(-60), shift(60), shift(-1440), shift(1440), shift(10080)],
-      [{ text: ctx.t("posts-batch-shift-custom"), callback_data: actionCb(channelNo, "sh.c") }],
-      [
-        { text: ctx.t("posts-batch-pin-on"), callback_data: actionCb(channelNo, "op.pin1") },
-        { text: ctx.t("posts-batch-pin-off"), callback_data: actionCb(channelNo, "op.pin0") },
-      ],
-      [
-        {
-          text: ctx.t("posts-batch-delete-after", { duration: durationLabel(ctx.t, 1440) }),
-          callback_data: actionCb(channelNo, "op.dl.1440"),
-        },
-        {
-          text: ctx.t("posts-batch-delete-after", {
-            duration: durationLabel(ctx.t, DELETE_WINDOW_MINUTES),
-          }),
-          callback_data: actionCb(channelNo, `op.dl.${DELETE_WINDOW_MINUTES}`),
-        },
-        { text: ctx.t("posts-batch-delete-off"), callback_data: actionCb(channelNo, "op.dl.0") },
-      ],
-      [
-        { text: ctx.t("posts-batch-silent-on"), callback_data: actionCb(channelNo, "op.sil1") },
-        { text: ctx.t("posts-batch-silent-off"), callback_data: actionCb(channelNo, "op.sil0") },
-      ],
-      [
-        { text: ctx.t("posts-batch-cancel"), callback_data: actionCb(channelNo, "cx") },
-        { text: ctx.t("posts-batch-clear"), callback_data: actionCb(channelNo, "clr") },
-      ],
-      [{ text: ctx.t("posts-batch-done"), callback_data: actionCb(channelNo, "done") }],
-    );
-    const header = ctx.t("posts-batch-selected", { count: selected.size, limit: BATCH_LIMIT });
-    await showMenu(
-      ctx,
-      `${ctx.t("posts-plan-title", { channel: plan.channel.title })}\n${header}`,
-      {
-        inline_keyboard: rows.filter((row) => row.length > 0),
-      },
-    );
-  }
+  const renderPage = (ctx: BotContext, tenant: TenantContext, channelNo: number, page: number) =>
+    renderBatchPage(ctx, deps, tenant, channelNo, page);
 
   composer.callbackQuery(BATCH_PAGE_CALLBACK, async (ctx, next) => {
     const tenant = ctx.tenant;
@@ -251,7 +260,9 @@ export function registerBatchMenu(composer: Composer<BotContext>, deps: BatchMen
     await ctx.answerCallbackQuery();
     const result = await deps.batch.apply(tenant, selected, action);
     await selection.clear();
-    await ctx.reply(batchResultText(ctx.t, result));
+    await ctx.reply(batchResultText(ctx.t, result), {
+      reply_markup: { inline_keyboard: [backRow(ctx.t, pageCb(channelNo, 0))] },
+    });
     await renderPage(ctx, tenant, channelNo, 0);
   });
 }

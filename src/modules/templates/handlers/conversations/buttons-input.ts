@@ -1,12 +1,21 @@
 import type { Conversation } from "@grammyjs/conversations";
 
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
 import { formatButtonLines, parseButtonLines } from "../../models/button-lines.js";
 import type { TemplateConversationDeps } from "./signature-input.js";
-import { conversationTools, MAX_ATTEMPTS, type TemplateConversationArg } from "./shared.js";
+import {
+  cancelKeyboard,
+  conversationTools,
+  finishDialogCancel,
+  isTextDialogInput,
+  MAX_ATTEMPTS,
+  templateCancelData,
+  type TemplateConversationArg,
+} from "./shared.js";
 
 export const BUTTONS_CONVERSATION = "templates-buttons-input";
 
@@ -31,14 +40,22 @@ export function createButtonsConversation(deps: TemplateConversationDeps) {
       const template = await deps.templates.getTemplate(tenant, arg.channelId, arg.profile);
       return formatButtonLines(template.buttons);
     });
+    const cancelData = templateCancelData(arg, "btx");
     await ctx.reply(
       current === ""
         ? t("templates-buttons-prompt")
         : `${t("templates-buttons-prompt")}\n\n${current}`,
+      { reply_markup: cancelKeyboard(t, cancelData) },
     );
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
-      const text = answer.message.text;
+      const answer = await conversation.waitUntil((input) => isTextDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(answer, t, backKeyboard, "buttons-input", "template-menu");
+        return;
+      }
+      const text = answer.message?.text ?? "";
       if (text.trim() === "/cancel") {
         return;
       }

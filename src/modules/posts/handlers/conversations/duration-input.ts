@@ -2,11 +2,18 @@ import type { Conversation } from "@grammyjs/conversations";
 
 import type { I18n, I18nParams } from "../../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../../infrastructure/logger/index.js";
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
-import type { TenantContext, TenantRole } from "../../../../shared/index.js";
+import {
+  encodeCallbackData,
+  type TenantContext,
+  type TenantRole,
+} from "../../../../shared/index.js";
 import { parseDurationMinutes } from "../../models/post-lifecycle.js";
 import type { LifecycleService } from "../../services/lifecycle-service.js";
 import { errorParams } from "../../services/post-errors.js";
@@ -31,6 +38,12 @@ export interface DurationConversationDeps {
   readonly i18n: I18n;
   readonly lifecycle: LifecycleService;
   readonly logger: Logger;
+  /** Redraws the settings screen the duration dialog came from. */
+  renderOrigin?(
+    ctx: BotConversationContext,
+    tenant: TenantContext,
+    postNumber: number,
+  ): Promise<void>;
 }
 
 /** A custom unpin or delete duration such as `36h` or `1d12h` (up to 3 tries). */
@@ -49,17 +62,41 @@ export function createDurationConversation(deps: DurationConversationDeps) {
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
-    await ctx.reply(t("posts-duration-prompt"));
+    const cancelData = encodeCallbackData("po", arg.postNumber, "drx");
+    const backKeyboard = {
+      inline_keyboard: [backRow(t, encodeCallbackData("po", arg.postNumber, "menu"))],
+    };
+    const isDialogInput = (input: BotConversationContext): boolean =>
+      input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
+
+    await ctx.reply(t("posts-duration-prompt"), {
+      reply_markup: { inline_keyboard: [cancelRow(t, cancelData)] },
+    });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
-      const text = answer.message.text.trim();
+      const answer = await conversation.waitUntil(isDialogInput, {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await answer.answerCallbackQuery();
+        answer.log.debug(
+          { screen: "duration-input", origin: `post-settings:${arg.postNumber}` },
+          "posts dialog cancelled",
+        );
+        if (deps.renderOrigin) await deps.renderOrigin(answer, tenant, arg.postNumber);
+        else await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+        return;
+      }
+      const text = (answer.message?.text ?? "").trim();
       if (text === "/cancel") {
         return;
       }
       const minutes = parseDurationMinutes(text);
       log.debug({ ok: minutes !== null, attempt, field: arg.field }, "duration input");
       if (minutes === null) {
-        await answer.reply(t("posts-duration-invalid"));
+        await answer.reply(
+          t("posts-duration-invalid"),
+          attempt === MAX_ATTEMPTS ? { reply_markup: backKeyboard } : {},
+        );
         continue;
       }
       // Replays store this value, so return plain text only.
@@ -87,9 +124,8 @@ export function createDurationConversation(deps: DurationConversationDeps) {
         }
         return t(result.error.messageKey, errorParams(result.error));
       });
-      await answer.reply(reply);
+      await answer.reply(reply, { reply_markup: backKeyboard });
       return;
     }
-    await ctx.reply(t("posts-duration-cancelled"));
   };
 }

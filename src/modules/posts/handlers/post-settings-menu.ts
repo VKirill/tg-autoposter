@@ -1,7 +1,11 @@
 import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import {
   DELETE_PRESETS_MINUTES,
@@ -192,36 +196,52 @@ function topicLabel(t: T, topic: TopicView): string {
   return topic.name ?? t("channels-topic-unnamed", { threadId: topic.threadId });
 }
 
+async function channelInfo(
+  ctx: BotConversationContext,
+  deps: SettingsMenuDeps,
+  tenant: TenantContext,
+  card: PostCard,
+): Promise<SettingsChannelInfo> {
+  if (card.channel?.kind !== "forum") return { forum: false, topicLabel: null };
+  const threadId = card.post.options.topicThreadId;
+  if (typeof threadId !== "number") return { forum: true, topicLabel: null };
+  const topics = await deps.channels.listTopics(tenant, card.channel.id);
+  const topic = topics.find((item) => item.threadId === threadId) ?? { threadId, name: null };
+  return { forum: true, topicLabel: topicLabel(ctx.t, topic) };
+}
+
+/** The settings screen of one post; shared by menu actions and dialog cancellation. */
+export async function renderPostSettingsMenu(
+  ctx: BotConversationContext,
+  deps: SettingsMenuDeps,
+  tenant: TenantContext,
+  postNumber: number,
+): Promise<void> {
+  const card = await deps.queries.getCard(tenant, postNumber);
+  if (!card) {
+    await showMenu(ctx, ctx.t("posts-error-not-found"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
+    return;
+  }
+  const info = await channelInfo(ctx, deps, tenant, card);
+  const view = settingsView(
+    ctx.t,
+    postNumber,
+    card.post.options,
+    deps.extraSettingsRows ?? [],
+    info,
+  );
+  await showMenu(ctx, view.text, view.reply_markup);
+}
+
 /** `po|<n>|…`: the post settings submenu. */
 export function registerPostSettingsMenu(
   composer: Composer<BotContext>,
   deps: SettingsMenuDeps,
 ): void {
-  const extra = deps.extraSettingsRows ?? [];
-
-  async function channelInfo(
-    ctx: BotContext,
-    tenant: TenantContext,
-    card: PostCard,
-  ): Promise<SettingsChannelInfo> {
-    if (card.channel?.kind !== "forum") return { forum: false, topicLabel: null };
-    const threadId = card.post.options.topicThreadId;
-    if (typeof threadId !== "number") return { forum: true, topicLabel: null };
-    const topics = await deps.channels.listTopics(tenant, card.channel.id);
-    const topic = topics.find((item) => item.threadId === threadId) ?? { threadId, name: null };
-    return { forum: true, topicLabel: topicLabel(ctx.t, topic) };
-  }
-
-  async function render(ctx: BotContext, tenant: TenantContext, postNumber: number): Promise<void> {
-    const card = await deps.queries.getCard(tenant, postNumber);
-    if (!card) {
-      await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
-      return;
-    }
-    const info = await channelInfo(ctx, tenant, card);
-    const view = settingsView(ctx.t, postNumber, card.post.options, extra, info);
-    await showMenu(ctx, view.text, view.reply_markup);
-  }
+  const render = (ctx: BotContext, tenant: TenantContext, postNumber: number) =>
+    renderPostSettingsMenu(ctx, deps, tenant, postNumber);
 
   async function renderTopics(
     ctx: BotContext,

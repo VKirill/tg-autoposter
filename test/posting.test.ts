@@ -20,6 +20,7 @@ import { createManualClock, MINUTE_MS, type ManualClock } from "../src/shared/in
 import { TEST_REDIS_URL } from "./setup/services.js";
 import {
   botTexts,
+  lastButtons,
   pressButton,
   sendPrivateMessage,
   setBotMember,
@@ -451,6 +452,105 @@ describe("telegram errors", () => {
     } finally {
       await closeRedis(redis);
     }
+  });
+});
+
+describe("navigation", () => {
+  it("schedule, slots and notes root screens reach the main menu", async () => {
+    for (const command of ["/schedule", "/slots", "/notes"]) {
+      await sendPrivateMessage(env, bot, OWNER, command);
+      expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+      await pressButton(env, bot, OWNER, "mm|home");
+      expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+        en("tenants-menu-title", { username: bot.username }),
+      );
+    }
+  });
+
+  it("scheduled card → reschedule → back returns to the post card", async () => {
+    const post = await draftFrom(OWNER);
+    await scheduleTomorrow(OWNER, post);
+
+    await sendPrivateMessage(env, bot, OWNER, `/post${post.number}`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|sch.c`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch.c`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|card`);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|card`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toContain(
+      `/post${post.number} · ${en("posts-status-scheduled")}`,
+    );
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|sch.c`);
+  });
+
+  it("/newdraft cancel clears note mode and opens the main menu", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/newdraft");
+    expect(lastButtons(env, bot, OWNER)).toContain("p|0|ncx");
+
+    await pressButton(env, bot, OWNER, "p|0|ncx");
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("tenants-menu-title", { username: bot.username }),
+    );
+
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(() => latestPost(db()));
+    expect(fresh.status).toBe("draft");
+  });
+
+  it("edit prompt cancel clears edit mode, so the next text is a new draft", async () => {
+    const original = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${original.number}|edit`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${original.number}|ecx`);
+
+    await pressButton(env, bot, OWNER, `p|${original.number}|ecx`);
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(async () => {
+      const latest = await latestPost(db());
+      return latest && latest.id !== original.id ? latest : null;
+    });
+    expect(fresh.status).toBe("draft");
+    expect((await noteById(db(), fresh.noteId ?? "")).content.text).toBe(`Fresh ${marker}`);
+    expect((await noteById(db(), original.noteId ?? "")).content.text).toBe(`Hello ${marker}`);
+  });
+
+  it("slot prompt cancel returns to the channel slots", async () => {
+    await pressButton(env, bot, OWNER, `sl|${channel.number}|add`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`sl|${channel.number}|adx`);
+
+    await pressButton(env, bot, OWNER, `sl|${channel.number}|adx`);
+    expect(botTexts(env, bot, OWNER).at(-1) ?? "").toContain(
+      en("posts-slots-title", { channel: "Main", timezone: channel.timezone }),
+    );
+    expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+  });
+
+  it("note rename cancel returns to the note card", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/newdraft");
+    await send(env, bot, textUpdate(OWNER, `Note ${marker}`));
+    const text = botTexts(env, bot, OWNER).at(-1) ?? "";
+    const noteNumber = Number(/\/note(\d+)/.exec(text)?.[1]);
+
+    await sendPrivateMessage(env, bot, OWNER, `/note${noteNumber}`);
+    await pressButton(env, bot, OWNER, `n|${noteNumber}|rn`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`n|${noteNumber}|rnx`);
+
+    await pressButton(env, bot, OWNER, `n|${noteNumber}|rnx`);
+    expect(botTexts(env, bot, OWNER).at(-1) ?? "").toContain(`/note${noteNumber} · `);
+  });
+
+  it("date prompt answers a stale button and cancel returns to the draft menu", async () => {
+    const post = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|dt`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|dtx`);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|menu`);
+    expect(alerts().at(-1)).toBe(en("common-dialog-active"));
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|dtx`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("posts-draft-menu", { number: post.number, channel: "Main" }),
+    );
   });
 });
 

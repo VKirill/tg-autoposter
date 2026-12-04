@@ -139,6 +139,19 @@ afterAll(() => {
 describe("pin, unpin and delete", () => {
   beforeEach(() => setup());
 
+  it("custom duration cancel returns to the post settings", async () => {
+    const post = await draftWith({});
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|menu`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|dl.c`);
+    expect(lastButtons(fx.env, fx.bot, OWNER)).toContain(`po|${post.number}|drx`);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|drx`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(
+      en("posts-settings-title", { postNo: post.number }),
+    );
+    expect(lastButtons(fx.env, fx.bot, OWNER)).toContain(`po|${post.number}|back`);
+  });
+
   it("1. pin + unpin 720: pins the first message, then unpins it", async () => {
     const post = await publish(await draftWith({ pin: true, unpinAfterMinutes: 720 }));
     expect(await lifecycle().getJob(`unpin-${post.id}`)).toBeDefined();

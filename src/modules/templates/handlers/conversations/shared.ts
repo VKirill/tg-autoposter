@@ -1,4 +1,12 @@
+import type { InlineKeyboardMarkup } from "grammy/types";
+
 import type { I18n, I18nParams } from "../../../../infrastructure/i18n/index.js";
+import {
+  backRow,
+  cancelRow,
+  type BotConversationContext,
+  type NavigationTranslate,
+} from "../../../../infrastructure/telegram/index.js";
 import {
   encodeCallbackData,
   type TenantContext,
@@ -31,6 +39,41 @@ export interface InteractionConversationArg {
 
 export const MAX_ATTEMPTS = 3;
 
+export function templateCancelData(arg: TemplateConversationArg, action: string): string {
+  return encodeCallbackData("tp", arg.channelNo, `${arg.profile === "ad" ? "a" : "r"}.${action}`);
+}
+
+export function interactionCancelData(
+  arg: InteractionConversationArg,
+  prefix: "ht" | "qs",
+): string {
+  return encodeCallbackData(prefix, arg.postNumber, "cx");
+}
+
+export function cancelKeyboard(t: NavigationTranslate, cancelData: string): InlineKeyboardMarkup {
+  return { inline_keyboard: [cancelRow(t, cancelData)] };
+}
+
+export function isDialogInput(input: BotConversationContext, cancelData: string): boolean {
+  return input.message !== undefined || input.callbackQuery?.data === cancelData;
+}
+
+export function isTextDialogInput(input: BotConversationContext, cancelData: string): boolean {
+  return input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
+}
+
+export async function finishDialogCancel(
+  answer: BotConversationContext,
+  t: NavigationTranslate,
+  backKeyboard: InlineKeyboardMarkup,
+  screen: string,
+  origin: string,
+): Promise<void> {
+  await answer.answerCallbackQuery();
+  answer.log.debug({ screen, origin }, "templates dialog cancelled");
+  await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+}
+
 export function conversationTools(i18n: I18n, arg: TemplateConversationArg) {
   const locale = i18n.locales.find((l) => l === arg.locale) ?? i18n.defaultLocale;
   const t = (key: string, params?: I18nParams) => i18n.t(locale, key, params);
@@ -42,12 +85,7 @@ export function conversationTools(i18n: I18n, arg: TemplateConversationArg) {
   };
   const backKeyboard = {
     inline_keyboard: [
-      [
-        {
-          text: t("templates-back"),
-          callback_data: `tp|${arg.channelNo}|${arg.profile === "ad" ? "a" : "r"}.v`,
-        },
-      ],
+      backRow(t, `tp|${arg.channelNo}|${arg.profile === "ad" ? "a" : "r"}.v`, "templates-back"),
     ],
   };
   return { t, tenant, backKeyboard };
@@ -63,14 +101,7 @@ export function interactionConversationTools(i18n: I18n, arg: InteractionConvers
     role: arg.role,
   };
   const backKeyboard = {
-    inline_keyboard: [
-      [
-        {
-          text: t("common-btn-back"),
-          callback_data: encodeCallbackData("p", arg.postNumber, "menu"),
-        },
-      ],
-    ],
+    inline_keyboard: [backRow(t, encodeCallbackData("p", arg.postNumber, "menu"))],
   };
   return { t, tenant, backKeyboard };
 }

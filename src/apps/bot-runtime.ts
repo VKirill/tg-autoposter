@@ -249,6 +249,7 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
     tenantDirectory,
     getBotApi,
     rateLimiter,
+    openMainMenu: (ctx) => renderMainMenu(ctx, menuRegistry),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const templates = createTemplatesModule({

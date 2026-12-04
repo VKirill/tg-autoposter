@@ -11,6 +11,7 @@ import { createI18n, LOCALES_DIR, type I18n } from "../src/infrastructure/i18n/i
 import { createLogger, type Logger } from "../src/infrastructure/logger/index.js";
 import type { PostRow } from "../src/modules/posts/schema.js";
 import {
+  channelTemplates,
   hiddenReveals,
   hiddenTexts,
   postKeyboards,
@@ -338,6 +339,64 @@ describe("template rendering", () => {
       deleteAfterMinutes: 1440,
       silent: true,
     });
+  });
+});
+
+describe("template dialogs", () => {
+  async function regularTemplateRow() {
+    const f = fixture();
+    const rows = await db()
+      .select()
+      .from(channelTemplates)
+      .where(eq(channelTemplates.channelId, f.channel.id));
+    return rows.find((row) => row.profile === "regular");
+  }
+
+  it("cancels the signature dialog with a Back keyboard and does not save the next text", async () => {
+    const f = fixture();
+    const action = `tp|${f.channel.number}|r.sg`;
+    const cancelData = `tp|${f.channel.number}|r.sgx`;
+    const backData = `tp|${f.channel.number}|r.v`;
+
+    await pressButton(f.env, f.bot, OWNER, action);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-signature-prompt"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(cancelData);
+
+    await pressButton(f.env, f.bot, OWNER, cancelData);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("common-cancelled"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(backData);
+
+    await pressButton(f.env, f.bot, OWNER, backData);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(action);
+
+    await sendPrivateMessage(f.env, f.bot, OWNER, `Not a signature ${marker}`);
+    expect((await regularTemplateRow())?.signature ?? null).toBeNull();
+  });
+
+  it("returns from the watermark menu to the template menu", async () => {
+    const f = fixture();
+    const templateMenu = `tp|${f.channel.number}|r.v`;
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.wm`);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(templateMenu);
+
+    await pressButton(f.env, f.bot, OWNER, templateMenu);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.sg`);
+  });
+
+  it("answers a stale template-menu button and still accepts the signature", async () => {
+    const f = fixture();
+    const signature = `Signed ${marker}`;
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.sg`);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.sgx`);
+
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.v`);
+    expect(alertTexts().at(-1)).toBe(en("common-dialog-active"));
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-signature-prompt"));
+
+    await sendPrivateMessage(f.env, f.bot, OWNER, signature);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-saved"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.v`);
+    expect((await regularTemplateRow())?.signature).toMatchObject({ text: signature });
   });
 });
 

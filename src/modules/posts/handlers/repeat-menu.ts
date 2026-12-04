@@ -2,7 +2,11 @@ import { DateTime } from "luxon";
 import type { Composer } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import { wallClockTime, type RepeatIssueCode, type RepeatRule } from "../models/repeat-rule.js";
 import type { PostRow } from "../schema.js";
@@ -90,44 +94,70 @@ export interface RepeatMenuDeps {
   readonly queries: Pick<PostQueryService, "getCard">;
 }
 
+/** The repeat menu of one post; shared by menu actions and dialog cancellation. */
+export async function renderRepeatMenu(
+  ctx: BotConversationContext,
+  deps: RepeatMenuDeps,
+  tenant: TenantContext,
+  post: PostRow,
+): Promise<void> {
+  const n = post.number;
+  const lines = [`${ctx.t("posts-repeat-button")} /post${n}`];
+  const preview = await deps.repeat.preview(tenant, post);
+  if (preview) {
+    lines.push(ctx.t("posts-repeat-summary", { rule: ruleText(ctx.t, preview.rule) }));
+    if (preview.next.length > 0) {
+      const dates = preview.next
+        .map((at) => formatWhen(at, ctx.locale, preview.timeZone))
+        .join("; ");
+      lines.push(ctx.t("posts-repeat-next", { dates }));
+    }
+  }
+  const tz = await deps.repeat.timeZoneOf(tenant, post);
+  const time = wallClockTime(post.publishedAt ?? post.publishAt ?? new Date(), tz);
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: ctx.t("posts-repeat-daily", { time }), callback_data: repeatCb(n, "d1") }],
+    [
+      {
+        text: `${ctx.t("posts-repeat-every-hours", { hours: "N" })}…`,
+        callback_data: repeatCb(n, "h.c"),
+      },
+    ],
+    [{ text: ctx.t("posts-repeat-pick-days"), callback_data: repeatCb(n, "w") }],
+  ];
+  if (post.options.repeat) {
+    rows.push(
+      [{ text: ctx.t("posts-repeat-limit"), callback_data: repeatCb(n, "lim.c") }],
+      [{ text: ctx.t("posts-repeat-off"), callback_data: repeatCb(n, "off") }],
+    );
+  }
+  rows.push([
+    { text: ctx.t("posts-settings-back"), callback_data: encodeCallbackData("po", n, "menu") },
+  ]);
+  await showMenu(ctx, lines.join("\n"), { inline_keyboard: rows });
+}
+
+/** Loads a post by number and redraws its repeat menu. */
+export async function renderRepeatMenuForPost(
+  ctx: BotConversationContext,
+  deps: RepeatMenuDeps,
+  tenant: TenantContext,
+  postNumber: number,
+): Promise<void> {
+  const card = await deps.queries.getCard(tenant, postNumber);
+  if (!card) {
+    await showMenu(ctx, ctx.t("posts-error-not-found"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
+    return;
+  }
+  await renderRepeatMenu(ctx, deps, tenant, card.post);
+}
+
 /** `rp|<n>|…`: the repeat submenu, weekday picker and custom inputs. */
 export function registerRepeatMenu(composer: Composer<BotContext>, deps: RepeatMenuDeps): void {
-  async function renderMenu(ctx: BotContext, tenant: TenantContext, post: PostRow): Promise<void> {
-    const n = post.number;
-    const lines = [`${ctx.t("posts-repeat-button")} /post${n}`];
-    const preview = await deps.repeat.preview(tenant, post);
-    if (preview) {
-      lines.push(ctx.t("posts-repeat-summary", { rule: ruleText(ctx.t, preview.rule) }));
-      if (preview.next.length > 0) {
-        const dates = preview.next
-          .map((at) => formatWhen(at, ctx.locale, preview.timeZone))
-          .join("; ");
-        lines.push(ctx.t("posts-repeat-next", { dates }));
-      }
-    }
-    const tz = await deps.repeat.timeZoneOf(tenant, post);
-    const time = wallClockTime(post.publishedAt ?? post.publishAt ?? new Date(), tz);
-    const rows: InlineKeyboardButton[][] = [
-      [{ text: ctx.t("posts-repeat-daily", { time }), callback_data: repeatCb(n, "d1") }],
-      [
-        {
-          text: `${ctx.t("posts-repeat-every-hours", { hours: "N" })}…`,
-          callback_data: repeatCb(n, "h.c"),
-        },
-      ],
-      [{ text: ctx.t("posts-repeat-pick-days"), callback_data: repeatCb(n, "w") }],
-    ];
-    if (post.options.repeat) {
-      rows.push(
-        [{ text: ctx.t("posts-repeat-limit"), callback_data: repeatCb(n, "lim.c") }],
-        [{ text: ctx.t("posts-repeat-off"), callback_data: repeatCb(n, "off") }],
-      );
-    }
-    rows.push([
-      { text: ctx.t("posts-settings-back"), callback_data: encodeCallbackData("po", n, "menu") },
-    ]);
-    await showMenu(ctx, lines.join("\n"), { inline_keyboard: rows });
-  }
+  const renderMenu = (ctx: BotContext, tenant: TenantContext, post: PostRow) =>
+    renderRepeatMenu(ctx, deps, tenant, post);
 
   async function save(
     ctx: BotContext,

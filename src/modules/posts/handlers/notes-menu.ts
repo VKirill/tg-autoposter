@@ -3,7 +3,14 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 
 import type { I18n } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext, type TenantRole } from "../../../shared/index.js";
 import type { NoteKind } from "../models/post-status.js";
 import { validate } from "../models/post-content.js";
@@ -33,6 +40,7 @@ const noteCb = (noteNo: number, arg: string) => encodeCallbackData("n", noteNo, 
 
 export interface NoteRenameArg {
   readonly noteId: string;
+  readonly noteNumber: number;
   readonly locale: string;
   readonly tenantId: string;
   readonly botId: string;
@@ -40,8 +48,55 @@ export interface NoteRenameArg {
   readonly role: TenantRole;
 }
 
+type NoteCardDeps = Pick<PostHandlerDeps, "queries">;
+
+/** The note card; shared by menu actions and the rename dialog's cancel branch. */
+async function renderNoteCard(
+  ctx: BotConversationContext,
+  deps: NoteCardDeps,
+  tenant: TenantContext,
+  number: number,
+): Promise<void> {
+  const card = await deps.queries.getNoteCard(tenant, number);
+  if (!card) {
+    await showMenu(ctx, ctx.t("common-error-not-found"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
+    return;
+  }
+  const { note, usedBy } = card;
+  const text = ctx.t("notes-card", {
+    number: note.number,
+    kind: ctx.t(`notes-kind-${note.kind}`),
+    title: snippetOf(ctx.t, note),
+    source: ctx.t(`notes-source-${note.source}`),
+    created: formatWhen(note.createdAt, ctx.locale, "UTC"),
+    used: usedBy,
+  });
+  await showMenu(ctx, text, {
+    inline_keyboard: [
+      [
+        { text: `🚀 ${ctx.t("notes-btn-use")}`, callback_data: noteCb(number, "use") },
+        { text: `✏️ ${ctx.t("notes-btn-rename")}`, callback_data: noteCb(number, "rn") },
+      ],
+      SETTABLE_KINDS.map((kind) => ({
+        text: `${note.kind === kind ? "• " : ""}${ctx.t(`notes-kind-${kind}`)}`,
+        callback_data: noteCb(number, `k.${kind}`),
+      })),
+      [
+        { text: `🗑 ${ctx.t("notes-btn-delete")}`, callback_data: noteCb(number, "del") },
+        { text: ctx.t("common-btn-back"), callback_data: noteCb(0, "l.all.0") },
+      ],
+    ],
+  });
+}
+
 /** Asks for a new note title (≤ 100 characters, `-` clears it). */
-export function createNoteRenameConversation(deps: { i18n: I18n; notes: NoteService }) {
+export function createNoteRenameConversation(deps: {
+  i18n: I18n;
+  notes: NoteService;
+  queries: NoteCardDeps["queries"];
+}) {
   return async function noteRenameConversation(
     conversation: Conversation<BotContext, BotConversationContext>,
     ctx: BotConversationContext,
@@ -55,9 +110,28 @@ export function createNoteRenameConversation(deps: { i18n: I18n; notes: NoteServ
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
-    await ctx.reply(t("notes-rename-ask"));
-    const answer = await conversation.waitFor("message:text");
-    const text = answer.message.text;
+    const cancelData = encodeCallbackData("n", arg.noteNumber, "rnx");
+    const backKeyboard = {
+      inline_keyboard: [backRow(t, encodeCallbackData("n", arg.noteNumber, "card"))],
+    };
+    const isDialogInput = (input: BotConversationContext): boolean =>
+      input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
+    await ctx.reply(t("notes-rename-ask"), {
+      reply_markup: { inline_keyboard: [cancelRow(t, cancelData)] },
+    });
+    const answer = await conversation.waitUntil(isDialogInput, {
+      otherwise: answerStaleCallback,
+    });
+    if (answer.callbackQuery?.data === cancelData) {
+      await answer.answerCallbackQuery();
+      answer.log.debug(
+        { screen: "note-rename", origin: `note:${arg.noteNumber}` },
+        "posts dialog cancelled",
+      );
+      await renderNoteCard(answer, deps, tenant, arg.noteNumber);
+      return;
+    }
+    const text = answer.message?.text ?? "";
     if (text.trim() === "/cancel") {
       return;
     }
@@ -67,7 +141,7 @@ export function createNoteRenameConversation(deps: { i18n: I18n; notes: NoteServ
         ? deps.i18n.t(locale, "common-done")
         : deps.i18n.t(locale, result.error.messageKey, errorParams(result.error));
     });
-    await answer.reply(reply);
+    await answer.reply(reply, { reply_markup: backKeyboard });
   };
 }
 
@@ -110,41 +184,12 @@ export function registerNotesMenu(composer: Composer<BotContext>, deps: PostHand
       }
       keyboard.push(row);
     }
+    keyboard.push(mainMenuRow(ctx.t));
     await showMenu(ctx, lines.join("\n"), { inline_keyboard: keyboard });
   }
 
-  async function renderCard(ctx: BotContext, tenant: TenantContext, number: number): Promise<void> {
-    const card = await queries.getNoteCard(tenant, number);
-    if (!card) {
-      await showMenu(ctx, ctx.t("common-error-not-found"), { inline_keyboard: [] });
-      return;
-    }
-    const { note, usedBy } = card;
-    const text = ctx.t("notes-card", {
-      number: note.number,
-      kind: ctx.t(`notes-kind-${note.kind}`),
-      title: snippetOf(ctx.t, note),
-      source: ctx.t(`notes-source-${note.source}`),
-      created: formatWhen(note.createdAt, ctx.locale, "UTC"),
-      used: usedBy,
-    });
-    await showMenu(ctx, text, {
-      inline_keyboard: [
-        [
-          { text: `🚀 ${ctx.t("notes-btn-use")}`, callback_data: noteCb(number, "use") },
-          { text: `✏️ ${ctx.t("notes-btn-rename")}`, callback_data: noteCb(number, "rn") },
-        ],
-        SETTABLE_KINDS.map((kind) => ({
-          text: `${note.kind === kind ? "• " : ""}${ctx.t(`notes-kind-${kind}`)}`,
-          callback_data: noteCb(number, `k.${kind}`),
-        })),
-        [
-          { text: `🗑 ${ctx.t("notes-btn-delete")}`, callback_data: noteCb(number, "del") },
-          { text: ctx.t("common-btn-back"), callback_data: noteCb(0, "l.all.0") },
-        ],
-      ],
-    });
-  }
+  const renderCard = (ctx: BotContext, tenant: TenantContext, number: number) =>
+    renderNoteCard(ctx, deps, tenant, number);
 
   const privateChats = composer.chatType("private");
   privateChats.command("notes", async (ctx) => {
@@ -238,6 +283,7 @@ export function registerNotesMenu(composer: Composer<BotContext>, deps: PostHand
         await ctx.answerCallbackQuery();
         const arg: NoteRenameArg = {
           noteId: card.note.id,
+          noteNumber: card.note.number,
           locale: ctx.locale,
           tenantId: tenant.tenantId,
           botId: tenant.botId,

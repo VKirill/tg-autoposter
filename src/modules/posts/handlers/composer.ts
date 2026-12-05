@@ -38,18 +38,22 @@ import {
 } from "./conversations/duration-input.js";
 import { registerPostCard } from "./post-card.js";
 import { registerPostMenu } from "./post-menu.js";
-import { registerPostSettingsMenu, type SettingsRows } from "./post-settings-menu.js";
+import {
+  registerPostSettingsMenu,
+  renderLifecycleOrigin,
+  type SettingsRows,
+} from "./post-settings-menu.js";
 import { registerReminderCallbacks } from "./reminder-callbacks.js";
 import { REPEAT_CONVERSATION, createRepeatConversation } from "./conversations/repeat-input.js";
-import { registerRepeatMenu, repeatSettingsRow } from "./repeat-menu.js";
-import { batchResultText, registerBatchMenu } from "./batch-menu.js";
+import { registerRepeatMenu, renderRepeatMenuForPost, repeatSettingsRow } from "./repeat-menu.js";
+import { batchResultText, registerBatchMenu, renderBatchPage } from "./batch-menu.js";
 import {
   BATCH_SHIFT_CONVERSATION,
   createBatchShiftConversation,
 } from "./conversations/batch-shift-input.js";
 import { registerScheduleList } from "./schedule-list.js";
-import { registerSchedulePicker } from "./schedule-picker.js";
-import { registerSlotsMenu } from "./slots-menu.js";
+import { registerSchedulePicker, renderScheduleConversationOrigin } from "./schedule-picker.js";
+import { registerSlotsMenu, renderSlotsChannel } from "./slots-menu.js";
 
 export interface PostHandlerDeps {
   readonly drafts: DraftService;
@@ -74,6 +78,8 @@ export interface PostHandlerDeps {
   readonly hooks?: RenderHooksRef;
   /** Media/analytics additions to post menus and cards (Task 36). */
   readonly publishHooks?: PublishHooks;
+  /** Opens the tenant main menu; wired by the composition root. */
+  readonly openMainMenu?: (ctx: BotContext) => Promise<void>;
   /** `🗓 /postN scheduled for …` for a scheduled post. */
   scheduledText(
     locale: Locale,
@@ -85,21 +91,33 @@ export interface PostHandlerDeps {
 /** Posts handlers; the pipeline installs this composer last, capture is its last handler. */
 export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext> {
   const composer = new Composer<BotContext>();
+  const settingsDeps = {
+    ...deps,
+    extraSettingsRows: [repeatSettingsRow, ...(deps.extraSettingsRows ?? [])],
+  };
   composer.use(
     createConversation<BotContext, BotConversationContext>(
-      createDateTimeConversation(deps),
+      createDateTimeConversation({
+        ...deps,
+        renderScheduleOrigin: (ctx, tenant, arg) =>
+          renderScheduleConversationOrigin(ctx, deps, tenant, arg.postId, arg.origin),
+      }),
       DATETIME_CONVERSATION,
     ),
   );
   composer.use(
     createConversation<BotContext, BotConversationContext>(
-      createSlotAddConversation(deps),
+      createSlotAddConversation({
+        ...deps,
+        renderSlotsOrigin: (ctx, tenant, channelNo) =>
+          renderSlotsChannel(ctx, deps, tenant, channelNo),
+      }),
       SLOT_ADD_CONVERSATION,
     ),
   );
   composer.use(
     createConversation<BotContext, BotConversationContext>(
-      createNoteRenameConversation({ i18n: deps.i18n, notes: deps.notes }),
+      createNoteRenameConversation({ i18n: deps.i18n, notes: deps.notes, queries: deps.queries }),
       NOTE_RENAME_CONVERSATION,
     ),
   );
@@ -109,6 +127,8 @@ export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext>
         i18n: deps.i18n,
         lifecycle: deps.lifecycle,
         logger: deps.logger,
+        renderOrigin: (ctx, tenant, postNumber, origin) =>
+          renderLifecycleOrigin(ctx, settingsDeps, tenant, postNumber, origin),
       }),
       DURATION_CONVERSATION,
     ),
@@ -120,15 +140,14 @@ export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext>
         repeat: deps.repeat,
         clock: deps.clock,
         logger: deps.logger,
+        renderOrigin: (ctx, tenant, postNumber) =>
+          renderRepeatMenuForPost(ctx, deps, tenant, postNumber),
       }),
       REPEAT_CONVERSATION,
     ),
   );
   registerSlotsMenu(composer, deps);
-  registerPostSettingsMenu(composer, {
-    ...deps,
-    extraSettingsRows: [repeatSettingsRow, ...(deps.extraSettingsRows ?? [])],
-  });
+  registerPostSettingsMenu(composer, settingsDeps);
   registerRepeatMenu(composer, deps);
   composer.use(
     createConversation<BotContext, BotConversationContext>(
@@ -138,6 +157,7 @@ export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext>
         redis: deps.redis,
         logger: deps.logger,
         resultText: batchResultText,
+        renderOrigin: (ctx, tenant, channelNo) => renderBatchPage(ctx, deps, tenant, channelNo, 0),
       }),
       BATCH_SHIFT_CONVERSATION,
     ),

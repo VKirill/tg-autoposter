@@ -2,11 +2,19 @@ import type { Conversation } from "@grammyjs/conversations";
 
 import type { I18n, I18nParams } from "../../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../../infrastructure/logger/index.js";
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
-import type { Clock, TenantContext, TenantRole } from "../../../../shared/index.js";
+import {
+  encodeCallbackData,
+  type Clock,
+  type TenantContext,
+  type TenantRole,
+} from "../../../../shared/index.js";
 import { parseRepeatLimit, type RepeatRule } from "../../models/repeat-rule.js";
 import { errorParams } from "../../services/post-errors.js";
 import type { RepeatService } from "../../services/repeat-service.js";
@@ -32,6 +40,12 @@ export interface RepeatConversationDeps {
   readonly repeat: RepeatService;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Redraws the repeat menu the dialog came from. */
+  renderOrigin?(
+    ctx: BotConversationContext,
+    tenant: TenantContext,
+    postNumber: number,
+  ): Promise<void>;
 }
 
 function withoutLimit(rule: RepeatRule): RepeatRule {
@@ -55,14 +69,33 @@ export function createRepeatConversation(deps: RepeatConversationDeps) {
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
+    const cancelData = encodeCallbackData("rp", arg.postNumber, "rcx");
+    const backKeyboard = {
+      inline_keyboard: [backRow(t, encodeCallbackData("rp", arg.postNumber, "menu"))],
+    };
+    const isDialogInput = (input: BotConversationContext): boolean =>
+      input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
+
     await ctx.reply(
       t(arg.mode === "hours" ? "posts-repeat-hours-prompt" : "posts-repeat-limit-prompt"),
+      { reply_markup: { inline_keyboard: [cancelRow(t, cancelData)] } },
     );
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
-      const text = answer.message.text.trim();
+      const answer = await conversation.waitUntil(isDialogInput, {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await answer.answerCallbackQuery();
+        answer.log.debug(
+          { screen: "repeat-input", origin: `repeat-menu:${arg.postNumber}` },
+          "posts dialog cancelled",
+        );
+        if (deps.renderOrigin) await deps.renderOrigin(answer, tenant, arg.postNumber);
+        else await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+        return;
+      }
+      const text = (answer.message?.text ?? "").trim();
       if (text === "/cancel") {
-        await answer.reply(t("posts-duration-cancelled"));
         return;
       }
       let rule: RepeatRule | null = null;
@@ -75,7 +108,10 @@ export function createRepeatConversation(deps: RepeatConversationDeps) {
       }
       log.debug({ ok: rule !== null, attempt, mode: arg.mode }, "repeat input");
       if (!rule) {
-        await answer.reply(t("posts-duration-invalid"));
+        await answer.reply(
+          t("posts-duration-invalid"),
+          attempt === MAX_ATTEMPTS ? { reply_markup: backKeyboard } : {},
+        );
         continue;
       }
       const value = rule;
@@ -90,9 +126,8 @@ export function createRepeatConversation(deps: RepeatConversationDeps) {
         }
         return t(result.error.messageKey, errorParams(result.error));
       });
-      await answer.reply(reply);
+      await answer.reply(reply, { reply_markup: backKeyboard });
       return;
     }
-    await ctx.reply(t("posts-duration-cancelled"));
   };
 }

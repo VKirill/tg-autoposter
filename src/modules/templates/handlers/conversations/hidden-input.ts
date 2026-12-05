@@ -2,16 +2,22 @@ import type { Conversation } from "@grammyjs/conversations";
 
 import type { I18n } from "../../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../../infrastructure/logger/index.js";
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
 import type { PostsApi } from "../../../posts/index.js";
 import { parseHiddenButtonText } from "../../models/interactions.js";
 import { HIDDEN_TEXT_MAX_UNITS, type EntityJson } from "../../models/template-values.js";
 import type { InteractionService } from "../../services/interaction-service.js";
 import {
+  cancelKeyboard,
+  finishDialogCancel,
+  interactionCancelData,
   interactionConversationTools,
+  isDialogInput,
+  isTextDialogInput,
   MAX_ATTEMPTS,
   type InteractionConversationArg,
 } from "./shared.js";
@@ -58,13 +64,27 @@ export function createHiddenConversation(deps: InteractionConversationDeps) {
   ): Promise<void> {
     const { t, tenant, backKeyboard } = interactionConversationTools(deps.i18n, arg);
 
+    const cancelData = interactionCancelData(arg, "ht");
+    const promptKeyboard = cancelKeyboard(t, cancelData);
+
     let buttonText: string | null = null;
-    await ctx.reply(t("templates-hidden-button-prompt"));
+    await ctx.reply(t("templates-hidden-button-prompt"), { reply_markup: promptKeyboard });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
-      const text = answer.message.text.trim();
+      const answer = await conversation.waitUntil((input) => isTextDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(
+          answer,
+          t,
+          backKeyboard,
+          "hidden-button-input",
+          "post-interactions",
+        );
+        return;
+      }
+      const text = answer.message?.text?.trim() ?? "";
       if (text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       const parsed = parseHiddenButtonText(text, t("templates-hidden-default-button"));
@@ -73,24 +93,36 @@ export function createHiddenConversation(deps: InteractionConversationDeps) {
         break;
       }
       log.debug({ attempt }, "hidden button input rejected");
-      await answer.reply(t("templates-hidden-button-prompt"));
+      await answer.reply(t("templates-hidden-button-prompt"), { reply_markup: promptKeyboard });
     }
     if (buttonText === null) {
       await ctx.reply(t("common-cancelled"), { reply_markup: backKeyboard });
       return;
     }
 
-    await ctx.reply(t("templates-hidden-content-prompt"));
+    await ctx.reply(t("templates-hidden-content-prompt"), { reply_markup: promptKeyboard });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message");
+      const answer = await conversation.waitUntil((input) => isDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(
+          answer,
+          t,
+          backKeyboard,
+          "hidden-content-input",
+          "post-interactions",
+        );
+        return;
+      }
       const message = answer.message;
+      if (!message) continue;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       if (message.text === undefined || message.text.length > HIDDEN_TEXT_MAX_UNITS) {
         log.debug({ attempt }, "hidden content input rejected");
-        await answer.reply(t("templates-hidden-content-prompt"));
+        await answer.reply(t("templates-hidden-content-prompt"), { reply_markup: promptKeyboard });
         continue;
       }
       const content = { text: message.text, entities: entitiesOf(message) };

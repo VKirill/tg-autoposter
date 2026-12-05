@@ -1,14 +1,21 @@
 import { GrammyError, type Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  cancelRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelView } from "../../channels/index.js";
 import { validate } from "../models/post-content.js";
+import type { PostOptions } from "../models/post-options.js";
 import type { LoadedPost } from "../services/draft-service.js";
 import { errorParams, postErrors } from "../services/post-errors.js";
 import type { Translate } from "../services/preview-service.js";
 import type { PostHandlerDeps } from "./composer.js";
+import { lifecycleButtons } from "./lifecycle-labels.js";
 import {
   postViewOf,
   type PostView,
@@ -24,8 +31,9 @@ export function postCb(postNumber: number, arg: string): string {
 /** The inline menu under a draft preview. */
 export function buildDraftKeyboard(
   t: Translate,
-  post: { number: number },
+  post: { number: number; options: PostOptions },
   channel: ChannelView | null,
+  origin: "menu" | "card" = "menu",
 ): InlineKeyboardMarkup {
   const n = post.number;
   return {
@@ -36,6 +44,7 @@ export function buildDraftKeyboard(
           callback_data: postCb(n, "ch"),
         },
       ],
+      lifecycleButtons(t, n, post.options, origin),
       [
         { text: `🚀 ${t("posts-btn-publish-now")}`, callback_data: postCb(n, "now") },
         { text: `🗓 ${t("posts-btn-schedule")}`, callback_data: postCb(n, "sch") },
@@ -60,7 +69,7 @@ export function settingsButton(t: Translate, postNumber: number): InlineKeyboard
 
 /** Edits the menu message in place; without a message sends a new one. */
 export async function showMenu(
-  ctx: BotContext,
+  ctx: BotConversationContext,
   text: string,
   reply_markup: InlineKeyboardMarkup,
 ): Promise<void> {
@@ -78,7 +87,7 @@ export async function showMenu(
   await ctx.reply(text, { reply_markup });
 }
 
-export async function alertError(ctx: BotContext, error: DomainError): Promise<void> {
+export async function alertError(ctx: BotConversationContext, error: DomainError): Promise<void> {
   await ctx.answerCallbackQuery({
     text: ctx.t(
       error.messageKey,
@@ -113,7 +122,7 @@ async function contributionRows(
 
 /** Re-renders the draft menu text and keyboard in the pressed message. */
 export async function renderDraftMenu(
-  ctx: BotContext,
+  ctx: BotConversationContext,
   deps: PostHandlerDeps,
   loaded: LoadedPost,
 ): Promise<void> {
@@ -153,7 +162,7 @@ export async function renderDraftMenu(
 
 /** The list of channels the user may post to; picks go to `p|<n>|chs.<channelNo>`. */
 export async function renderChannelChoice(
-  ctx: BotContext,
+  ctx: BotConversationContext,
   deps: PostHandlerDeps,
   tenant: TenantContext,
   loaded: LoadedPost,
@@ -205,7 +214,9 @@ export function registerPostMenu(composer: Composer<BotContext>, deps: PostHandl
         }
         await deps.flow.setEditMode(tenant, loaded.post.id);
         await ctx.answerCallbackQuery();
-        await ctx.reply(ctx.t("posts-edit-prompt", { number }));
+        await ctx.reply(ctx.t("posts-edit-prompt", { number }), {
+          reply_markup: { inline_keyboard: [cancelRow(ctx.t, postCb(number, "ecx"))] },
+        });
         return;
       }
       case "del":
@@ -226,7 +237,9 @@ export function registerPostMenu(composer: Composer<BotContext>, deps: PostHandl
           return;
         }
         await ctx.answerCallbackQuery({ text: ctx.t("posts-deleted") });
-        await showMenu(ctx, ctx.t("posts-deleted"), { inline_keyboard: [] });
+        await showMenu(ctx, ctx.t("posts-deleted"), {
+          inline_keyboard: [mainMenuRow(ctx.t)],
+        });
         return;
       }
       case "ok":
@@ -241,7 +254,14 @@ export function registerPostMenu(composer: Composer<BotContext>, deps: PostHandl
         }
         await ctx.answerCallbackQuery();
         await showMenu(ctx, ctx.t(arg === "ok" ? "common-done" : "posts-publishing"), {
-          inline_keyboard: [],
+          inline_keyboard: [
+            [
+              {
+                text: ctx.t("posts-lifecycle-open-post"),
+                callback_data: postCb(number, "card"),
+              },
+            ],
+          ],
         });
         return;
       }

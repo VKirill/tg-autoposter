@@ -1,7 +1,11 @@
 import { GrammyError, type Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
-import { describeTelegramError, type BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  describeTelegramError,
+  MAIN_MENU_CALLBACK,
+  type BotContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi } from "../../channels/index.js";
 import type { PostMenuContribution, PostsApi } from "../../posts/index.js";
@@ -99,7 +103,7 @@ async function renderChannelChoice(ctx: BotContext, deps: AiHandlerDeps, tenant:
   const rows: InlineKeyboardButton[][] = channels.map((channel) => [
     { text: channel.title, callback_data: aiCb(channel.number, "gc") },
   ]);
-  rows.push([{ text: ctx.t("common-btn-back"), callback_data: "mm|home" }]);
+  rows.push([{ text: ctx.t("common-btn-back"), callback_data: MAIN_MENU_CALLBACK }]);
   await editOrReply(ctx, ctx.t("integrations-ai-choose-channel"), { inline_keyboard: rows });
 }
 

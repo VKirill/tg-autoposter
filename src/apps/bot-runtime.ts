@@ -200,6 +200,7 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
   const channels = createChannelsModule({
     db,
     redis,
+    pendingInput,
     logger,
     i18n,
     config: { defaultTimezone: config.defaultTimezone },
@@ -248,6 +249,7 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
     tenantDirectory,
     getBotApi,
     rateLimiter,
+    openMainMenu: (ctx) => renderMainMenu(ctx, menuRegistry),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
   const templates = createTemplatesModule({
@@ -434,6 +436,28 @@ export function composeBotRuntime(deps: ComposeBotRuntimeDeps) {
       admin.composer,
       posts.composer,
     ],
+    resetWaitingStates: async (ctx) => {
+      const userId = ctx.from?.id;
+      if (userId === undefined) return false;
+      const botId = ctx.botRecord.id;
+      const pending = await pendingInput.peek(botId, userId);
+      await pendingInput.clear(botId, userId);
+      const clearedCapture = await posts.api.clearCaptureInput(botId, userId);
+      const clearedAnnouncement = await admin.clearAnnouncementWait(botId, userId);
+      return {
+        cleared: pending !== null || clearedCapture || clearedAnnouncement,
+        removeReplyKeyboard: pending?.kind === "add-channel",
+      };
+    },
+    openMainMenu: async (ctx, options) => {
+      if (!ctx.tenant && ctx.from) {
+        const tenant = await tenants.access.resolveTenantContext(ctx.botRecord, ctx.from.id);
+        if (!tenant) return;
+        ctx.tenant = tenant;
+      }
+      if (!ctx.tenant) return;
+      await renderMainMenu(ctx, menuRegistry, options);
+    },
   });
   deps.registry.setInstaller(pipeline.install);
 

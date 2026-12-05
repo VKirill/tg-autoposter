@@ -1,7 +1,7 @@
 import { GrammyError } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import type { BotConversationContext } from "../../../infrastructure/telegram/index.js";
 import type { TenantDirectory } from "../types.js";
 
 /** `@username`, else the first name, else the numeric id. */
@@ -30,7 +30,7 @@ export function escapeHtml(text: string): string {
 
 /** Edits the menu message in place; a button press without a message gets a new one. */
 export async function showMenu(
-  ctx: BotContext,
+  ctx: BotConversationContext,
   text: string,
   reply_markup: InlineKeyboardMarkup,
   options: { readonly html?: boolean } = {},

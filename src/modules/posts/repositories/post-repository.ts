@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 
 import type { DbOrTx, Transaction } from "../../../infrastructure/db/index.js";
 import type { PostOptions } from "../models/post-options.js";
@@ -144,6 +144,33 @@ export const postRepository = {
           lt(posts.publishAt, to),
         ),
       );
+    return rows.flatMap((row) => (row.publishAt ? [row.publishAt] : []));
+  },
+
+  /** Tenant-scoped, chronologically ordered publish times in a channel (scheduled or publishing). */
+  async listDayPublishTimes(
+    db: DbOrTx,
+    tenantId: string,
+    channelId: string,
+    from: Date,
+    to: Date,
+    excludePostId?: string,
+  ): Promise<Date[]> {
+    const conditions = [
+      eq(posts.tenantId, tenantId),
+      eq(posts.channelId, channelId),
+      inArray(posts.status, ACTIVE),
+      gte(posts.publishAt, from),
+      lt(posts.publishAt, to),
+    ];
+    if (excludePostId !== undefined) {
+      conditions.push(ne(posts.id, excludePostId));
+    }
+    const rows = await db
+      .select({ publishAt: posts.publishAt })
+      .from(posts)
+      .where(and(...conditions))
+      .orderBy(asc(posts.publishAt), asc(posts.number));
     return rows.flatMap((row) => (row.publishAt ? [row.publishAt] : []));
   },
 

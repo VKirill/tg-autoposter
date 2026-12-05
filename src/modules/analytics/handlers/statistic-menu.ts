@@ -2,7 +2,7 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 import { DateTime } from "luxon";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { backRow, mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView, TenantDirectory } from "../../channels/index.js";
 import type { FinanceService } from "../services/finance-service.js";
@@ -86,7 +86,9 @@ export function registerStatisticMenu(
   async function listChannels(ctx: BotContext, tenant: TenantContext) {
     const channels = await deps.channels.listChannelsWithPermission(tenant, "view_stats");
     if (channels.length === 0) {
-      await showMenu(ctx, ctx.t("analytics-no-channels"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("analytics-no-channels"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
       return;
     }
     if (channels.length === 1 && channels[0]) {
@@ -99,9 +101,21 @@ export function registerStatisticMenu(
         ...channels.map((channel) => [
           { text: channel.title.slice(0, 55), callback_data: cb(channel.number, "c") },
         ]),
-        [{ text: ctx.t("common-btn-back"), callback_data: "mm|home" }],
+        mainMenuRow(ctx.t),
       ],
     });
+  }
+
+  async function reportExitRow(ctx: BotContext, tenant: TenantContext) {
+    const channels = await deps.channels.listChannelsWithPermission(tenant, "view_stats");
+    return channels.length > 1 ? backRow(ctx.t, cb(0, "h")) : mainMenuRow(ctx.t);
+  }
+
+  function currentReportRow(ctx: BotContext, channel: ChannelView) {
+    return backRow(
+      ctx.t,
+      cb(channel.number, `m.${monthStamp(deps.reports.currentMonth(channel))}`),
+    );
   }
 
   async function renderReport(
@@ -111,13 +125,15 @@ export function registerStatisticMenu(
     month: MonthKey,
   ): Promise<void> {
     if (!deps.reports.isMonthAllowed(channel, month)) {
-      await showMenu(ctx, ctx.t("analytics-month-out-of-range"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("analytics-month-out-of-range"), {
+        inline_keyboard: [currentReportRow(ctx, channel)],
+      });
       return;
     }
     const built = await deps.reports.build(tenant, channel.id, month);
     if (!built.ok) {
       await showMenu(ctx, ctx.t(built.error.messageKey, built.error.params as never), {
-        inline_keyboard: [],
+        inline_keyboard: [currentReportRow(ctx, channel)],
       });
       return;
     }
@@ -188,7 +204,7 @@ export function registerStatisticMenu(
         callback_data: cb(0, "ds"),
       },
     ]);
-    rows.push([{ text: ctx.t("common-btn-back"), callback_data: cb(0, "h") }]);
+    rows.push(await reportExitRow(ctx, tenant));
     await showMenu(ctx, text, { inline_keyboard: rows });
   }
 
@@ -202,7 +218,7 @@ export function registerStatisticMenu(
     const entries = await deps.finance.listMonth(tenant, channel.id, range.fromDate, range.toDate);
     if (!entries.ok) {
       await showMenu(ctx, ctx.t(entries.error.messageKey, entries.error.params as never), {
-        inline_keyboard: [],
+        inline_keyboard: [backRow(ctx.t, cb(channel.number, `m.${monthStamp(month)}`))],
       });
       return;
     }
@@ -230,7 +246,11 @@ export function registerStatisticMenu(
         ...rows.map((entry) => [
           {
             text: ctx.t("analytics-btn-entry-delete", { number: entry.number }),
-            callback_data: encodeCallbackData("fe", entry.number, "d"),
+            callback_data: encodeCallbackData(
+              "fe",
+              entry.number,
+              `d.${channel.number}.${monthStamp(month)}`,
+            ),
           },
         ]),
         [
@@ -273,6 +293,7 @@ export function registerStatisticMenu(
 
     if (channelId === "0" && action === "h") {
       await ctx.answerCallbackQuery();
+      ctx.log.debug({ screen: "channel-list", origin: "statistics-report" }, "analytics back");
       await listChannels(ctx, tenant);
       return;
     }

@@ -2,15 +2,27 @@ import type { Conversation } from "@grammyjs/conversations";
 import { GrammyError, type Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
-import type { I18n } from "../../../infrastructure/i18n/index.js";
+import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView } from "../../channels/index.js";
 import type { TemplateProfile } from "../models/template-values.js";
 import { WATERMARK_POSITIONS, type WatermarkSettings } from "../models/watermark-settings.js";
 import type { WatermarkSettingsService } from "../services/watermark-settings-service.js";
-import { MAX_ATTEMPTS, type TemplateConversationArg } from "./conversations/shared.js";
+import {
+  cancelKeyboard,
+  finishDialogCancel,
+  isDialogInput,
+  MAX_ATTEMPTS,
+  templateCancelData,
+  type TemplateConversationArg,
+} from "./conversations/shared.js";
 
 export const WATERMARK_CALLBACK = /^wm\|(\d+)\|([ra])\.(pos|op|sc|off|txt|img)\.(\d+)$/;
 export const WATERMARK_TEXT_CONVERSATION = "templates-watermark-text";
@@ -32,6 +44,8 @@ const letterOf = (profile: TemplateProfile) => (profile === "ad" ? "a" : "r");
 const profileOf = (letter: string): TemplateProfile => (letter === "a" ? "ad" : "regular");
 const wmCb = (channelNo: number, profile: TemplateProfile, action: string, arg: number | string) =>
   encodeCallbackData("wm", channelNo, `${letterOf(profile)}.${action}.${arg}`);
+const templateMenuCb = (channelNo: number, profile: TemplateProfile) =>
+  encodeCallbackData("tp", channelNo, `${letterOf(profile)}.v`);
 const menuCb = (channelNo: number, profile: TemplateProfile) =>
   encodeCallbackData("tp", channelNo, `${letterOf(profile)}.wm`);
 
@@ -110,7 +124,7 @@ function keyboard(
       callback_data: wmCb(channelNo, profile, "off", 0),
     },
   ]);
-  rows.push([{ text: ctx.t("templates-back"), callback_data: menuCb(channelNo, profile) }]);
+  rows.push(backRow(ctx.t, templateMenuCb(channelNo, profile), "templates-back"));
   return { inline_keyboard: rows };
 }
 
@@ -140,9 +154,7 @@ export async function renderWatermarkMenu(
 
 function backKeyboard(t: (key: string) => string, arg: TemplateConversationArg) {
   return {
-    inline_keyboard: [
-      [{ text: t("templates-back"), callback_data: menuCb(arg.channelNo, arg.profile) }],
-    ],
+    inline_keyboard: [backRow(t, menuCb(arg.channelNo, arg.profile), "templates-back")],
   };
 }
 
@@ -163,15 +175,22 @@ export function createWatermarkTextConversation(deps: WatermarkMenuDeps) {
     arg: TemplateConversationArg,
   ): Promise<void> {
     const locale = deps.i18n.locales.find((item) => item === arg.locale) ?? deps.i18n.defaultLocale;
-    const t = (key: string, params?: Readonly<Record<string, string | number>>) =>
-      deps.i18n.t(locale, key, params);
+    const t = (key: string, params?: I18nParams) => deps.i18n.t(locale, key, params);
     const back = backKeyboard((key) => t(key), arg);
-    await ctx.reply(t("templates-watermark-ask-text"));
+    const cancelData = templateCancelData(arg, "wtx");
+    await ctx.reply(t("templates-watermark-ask-text"), {
+      reply_markup: cancelKeyboard(t, cancelData),
+    });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message");
-      const text = answer.message.text?.trim();
-      if (answer.message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: back });
+      const answer = await conversation.waitUntil((input) => isDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(answer, t, back, "watermark-text-input", "watermark-menu");
+        return;
+      }
+      const text = answer.message?.text?.trim();
+      if (answer.message?.text === "/cancel") {
         return;
       }
       if (!text || text.length > 64) {
@@ -211,15 +230,23 @@ export function createWatermarkImageConversation(deps: WatermarkMenuDeps) {
     arg: TemplateConversationArg,
   ): Promise<void> {
     const locale = deps.i18n.locales.find((item) => item === arg.locale) ?? deps.i18n.defaultLocale;
-    const t = (key: string, params?: Readonly<Record<string, string | number>>) =>
-      deps.i18n.t(locale, key, params);
+    const t = (key: string, params?: I18nParams) => deps.i18n.t(locale, key, params);
     const back = backKeyboard((key) => t(key), arg);
-    await ctx.reply(t("templates-watermark-ask-image"));
+    const cancelData = templateCancelData(arg, "wix");
+    await ctx.reply(t("templates-watermark-ask-image"), {
+      reply_markup: cancelKeyboard(t, cancelData),
+    });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message");
+      const answer = await conversation.waitUntil((input) => isDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(answer, t, back, "watermark-image-input", "watermark-menu");
+        return;
+      }
       const message = answer.message;
+      if (!message) continue;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: back });
         return;
       }
       if (message.photo) {

@@ -1,8 +1,14 @@
 import type { Composer } from "grammy";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
-import type { TenantContext } from "../../../shared/index.js";
+import {
+  backRow,
+  cancelRow,
+  mainMenuRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
+import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { PostCard } from "../services/post-query-service.js";
 import { messageLink } from "../services/post-notifier.js";
 import type { PostHandlerDeps } from "./composer.js";
@@ -12,6 +18,7 @@ import {
   type Translate as ContributionTranslate,
 } from "../services/publish-hooks.js";
 import { formatWhen } from "./format.js";
+import { lifecycleButtons } from "./lifecycle-labels.js";
 import { ruleText } from "./repeat-menu.js";
 import {
   alertError,
@@ -24,7 +31,7 @@ import {
 
 export const POST_COMMAND = /^\/post(\d+)(?:@\w+)?$/;
 
-function optionsLine(ctx: BotContext, card: PostCard): string {
+function optionsLine(ctx: BotConversationContext, card: PostCard): string {
   const { options } = card.post;
   const parts = [
     options.silent ? "🔕" : null,
@@ -42,7 +49,7 @@ function optionsLine(ctx: BotContext, card: PostCard): string {
   return lines.length === 0 ? "" : `\n${lines.join("\n")}`;
 }
 
-function cardText(ctx: BotContext, card: PostCard): string {
+function cardText(ctx: BotConversationContext, card: PostCard): string {
   const { post, channel, note } = card;
   const at = post.publishedAt ?? post.publishAt;
   const error =
@@ -62,7 +69,7 @@ function cardText(ctx: BotContext, card: PostCard): string {
   });
 }
 
-function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
+function cardKeyboard(ctx: BotConversationContext, card: PostCard): InlineKeyboardMarkup {
   const { post, channel } = card;
   const n = post.number;
   const rows: InlineKeyboardButton[][] = [];
@@ -70,12 +77,14 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
     case "draft":
     case "failed":
     case "cancelled":
-      return buildDraftKeyboard(ctx.t, post, channel);
+      rows.push(...buildDraftKeyboard(ctx.t, post, channel, "card").inline_keyboard);
+      break;
     case "scheduled":
       rows.push(
+        lifecycleButtons(ctx.t, n, post.options, "card"),
         [
-          { text: `🗓 ${ctx.t("posts-btn-reschedule")}`, callback_data: postCb(n, "sch") },
-          { text: `🚀 ${ctx.t("posts-btn-publish-now")}`, callback_data: postCb(n, "now") },
+          { text: `🗓 ${ctx.t("posts-btn-reschedule")}`, callback_data: postCb(n, "sch.c") },
+          { text: `🚀 ${ctx.t("posts-btn-publish-now")}`, callback_data: postCb(n, "now.c") },
         ],
         [
           { text: `✏️ ${ctx.t("posts-btn-edit")}`, callback_data: postCb(n, "edit") },
@@ -91,7 +100,7 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
       const first = post.messageIds[0];
       const link = channel && first !== undefined ? messageLink(channel, first) : null;
       if (link) row.push({ text: ctx.t("posts-btn-open"), url: link });
-      rows.push(row, [settingsButton(ctx.t, n)]);
+      rows.push(lifecycleButtons(ctx.t, n, post.options, "card"), row, [settingsButton(ctx.t, n)]);
       break;
     }
     case "unknown":
@@ -104,6 +113,9 @@ function cardKeyboard(ctx: BotContext, card: PostCard): InlineKeyboardMarkup {
     case "deleted":
       break;
   }
+  rows.push(
+    channel ? backRow(ctx.t, encodeCallbackData("sc", channel.number, "0")) : mainMenuRow(ctx.t),
+  );
   return { inline_keyboard: rows };
 }
 
@@ -146,14 +158,16 @@ async function contributionRows(
 
 /** Shows the card of post `number` in the pressed message (or a new one). */
 export async function renderPostCard(
-  ctx: BotContext,
+  ctx: BotConversationContext,
   deps: Pick<PostHandlerDeps, "queries" | "hooks" | "publishHooks">,
   tenant: TenantContext,
   number: number,
 ): Promise<void> {
   const card = await deps.queries.getCard(tenant, number);
   if (!card) {
-    await showMenu(ctx, ctx.t("posts-error-not-found"), { inline_keyboard: [] });
+    await showMenu(ctx, ctx.t("posts-error-not-found"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
     return;
   }
   const extra = deps.hooks
@@ -195,12 +209,16 @@ export function registerPostCard(composer: Composer<BotContext>, deps: PostHandl
   });
   privateChats.command("newpost", async (ctx) => {
     if (!ctx.tenant) return;
-    await ctx.reply(ctx.t("posts-newpost-prompt"));
+    await ctx.reply(ctx.t("posts-newpost-prompt"), {
+      reply_markup: { inline_keyboard: [mainMenuRow(ctx.t)] },
+    });
   });
   privateChats.command("newdraft", async (ctx) => {
     if (!ctx.tenant) return;
     await deps.flow.setNoteMode(ctx.tenant);
-    await ctx.reply(ctx.t("posts-newdraft-prompt"));
+    await ctx.reply(ctx.t("posts-newdraft-prompt"), {
+      reply_markup: { inline_keyboard: [cancelRow(ctx.t, postCb(0, "ncx"))] },
+    });
   });
 
   composer.callbackQuery(POST_CALLBACK, async (ctx, next) => {
@@ -209,16 +227,43 @@ export function registerPostCard(composer: Composer<BotContext>, deps: PostHandl
     const number = Number(ctx.match[1]);
     const arg = ctx.match[2] ?? "";
     if (number === 0) {
-      if (arg !== "new") return next();
-      await ctx.answerCallbackQuery();
-      await ctx.reply(ctx.t("posts-newpost-prompt"));
-      return;
+      if (arg === "new") {
+        await ctx.answerCallbackQuery();
+        await ctx.reply(ctx.t("posts-newpost-prompt"), {
+          reply_markup: { inline_keyboard: [mainMenuRow(ctx.t)] },
+        });
+        return;
+      }
+      if (arg === "ncx") {
+        await deps.flow.clear(tenant.botId, tenant.actorTelegramId);
+        ctx.log.debug({ screen: "newdraft-prompt", origin: "main-menu" }, "posts dialog cancelled");
+        await ctx.answerCallbackQuery({ text: ctx.t("common-cancelled") });
+        if (deps.openMainMenu) {
+          await deps.openMainMenu(ctx);
+        } else {
+          await showMenu(ctx, ctx.t("common-cancelled"), {
+            inline_keyboard: [mainMenuRow(ctx.t)],
+          });
+        }
+        return;
+      }
+      return next();
     }
     switch (arg) {
       case "card":
         await ctx.answerCallbackQuery();
         await renderCard(ctx, tenant, number);
         return;
+      case "ecx": {
+        await deps.flow.clear(tenant.botId, tenant.actorTelegramId);
+        ctx.log.debug(
+          { screen: "edit-prompt", origin: `post:${number}` },
+          "posts dialog cancelled",
+        );
+        await ctx.answerCallbackQuery();
+        await renderCard(ctx, tenant, number);
+        return;
+      }
       case "cx":
         await ctx.answerCallbackQuery();
         await showMenu(ctx, ctx.t("posts-confirm-cancel", { number }), {

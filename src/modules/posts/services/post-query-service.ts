@@ -70,8 +70,20 @@ export interface NoteListPage {
   readonly pages: number;
 }
 
+export interface DayOccupancy {
+  readonly count: number;
+  readonly times: readonly Date[];
+}
+
 export interface PostQueryService {
   listPlan(tenant: TenantContext, channelNo: number, page: number): Promise<PlanPage | null>;
+  dayOccupancy(
+    tenant: TenantContext,
+    channelId: string,
+    from: Date,
+    to: Date,
+    excludePostId?: string,
+  ): Promise<DayOccupancy>;
   getCard(tenant: TenantContext, postNumber: number): Promise<PostCard | null>;
   listNotes(tenant: TenantContext, kind: NoteKind | "all", page: number): Promise<NoteListPage>;
   getNoteCard(
@@ -146,6 +158,36 @@ export function createPostQueryService(deps: PostQueryDeps): PostQueryService {
       if (tenant.role === "owner" || tenant.role === "admin") return true;
       if (!post.channelId) return post.editorTelegramUserId === tenant.actorTelegramId;
       return (await channels.getEffectiveRole(tenant, post.channelId)) !== null;
+    },
+
+    async dayOccupancy(tenant, channelId, from, to, excludePostId) {
+      const channel = await channels.getChannel(tenant, channelId);
+      if (!channel) return { count: 0, times: [] };
+      if (!(tenant.role === "owner" || tenant.role === "admin")) {
+        if ((await channels.getEffectiveRole(tenant, channel.id)) === null) {
+          return { count: 0, times: [] };
+        }
+      }
+      const times = await postRepository.listDayPublishTimes(
+        db,
+        tenant.tenantId,
+        channel.id,
+        from,
+        to,
+        excludePostId,
+      );
+      log.debug(
+        {
+          tenantId: tenant.tenantId,
+          botId: tenant.botId,
+          channelId: channel.id,
+          from: from.toISOString(),
+          to: to.toISOString(),
+          count: times.length,
+        },
+        "picker day occupancy",
+      );
+      return { count: times.length, times };
     },
 
     async listPlan(tenant, channelNo, page) {

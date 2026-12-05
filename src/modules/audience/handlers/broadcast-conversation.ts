@@ -4,7 +4,13 @@ import { DateTime } from "luxon";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  CANCEL_CALLBACK,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import {
   encodeCallbackData,
   systemClock,
@@ -88,7 +94,15 @@ function formatWhen(date: Date, locale: string, timezone: string): string {
 
 function isWizardUpdate(ctx: BotConversationContext): boolean {
   const data = ctx.callbackQuery?.data;
-  return ctx.message !== undefined || (typeof data === "string" && data.startsWith("bc|0|"));
+  return (
+    ctx.message !== undefined ||
+    data === CANCEL_CALLBACK ||
+    (typeof data === "string" && data.startsWith("bc|0|"))
+  );
+}
+
+function isCancelData(data: string | undefined): boolean {
+  return data === cb("cx") || data === CANCEL_CALLBACK;
 }
 
 async function showPrompt(
@@ -120,30 +134,45 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
     const t = (key: string, params?: I18nParams) => deps.i18n.t(locale, key, params);
     const tenant = actorOf(arg);
 
+    const backKeyboard = { inline_keyboard: [backRow(t, cb("l.0"))] };
+    const contentKeyboard = { inline_keyboard: [[cancelButton(t)]] };
+
     async function waitWizard() {
-      return conversation.waitUntil(isWizardUpdate);
+      return conversation.waitUntil(isWizardUpdate, { otherwise: answerStaleCallback });
     }
 
-    async function cancelWizard(draftId: string | null): Promise<void> {
+    async function cancelWizard(
+      draftId: string | null,
+      options: { readonly screen: string; readonly reply?: boolean },
+    ): Promise<void> {
       if (draftId) {
         await conversation.external(async () => {
           await deps.broadcasts.discardDraft(tenant, draftId);
         });
       }
-      await ctx.reply(t("common-cancelled"));
+      ctx.log.debug(
+        { screen: options.screen, origin: "broadcast-list" },
+        "audience dialog cancelled",
+      );
+      if (options.reply !== false) {
+        await ctx.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+      }
     }
 
     await ctx.reply(t("audience-broadcast-send-content"), {
-      reply_markup: { inline_keyboard: [[cancelButton(t)]] },
+      reply_markup: contentKeyboard,
     });
 
     let draft: { readonly id: string; readonly number: number } | null = null;
     for (;;) {
       const input = await waitWizard();
       const data = input.callbackQuery?.data;
-      if (data === cb("cx")) {
-        await input.answerCallbackQuery();
-        await cancelWizard(null);
+      if (isCancelData(data)) {
+        if (data === cb("cx")) await input.answerCallbackQuery();
+        await cancelWizard(null, {
+          screen: "broadcast-content",
+          reply: data === cb("cx"),
+        });
         return;
       }
       const message = input.message;
@@ -152,12 +181,14 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         continue;
       }
       if (message.text === "/cancel") {
-        await cancelWizard(null);
+        await cancelWizard(null, { screen: "broadcast-content", reply: false });
         return;
       }
       if (message.media_group_id) {
         log.debug("broadcast input rejected: album");
-        await input.reply(t("audience-broadcast-album-unsupported"));
+        await input.reply(t("audience-broadcast-album-unsupported"), {
+          reply_markup: contentKeyboard,
+        });
         continue;
       }
       const built = await conversation.external(() =>
@@ -166,7 +197,9 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         ),
       );
       if (!built.ok) {
-        await input.reply(t("audience-broadcast-send-content"));
+        await input.reply(t("audience-broadcast-send-content"), {
+          reply_markup: contentKeyboard,
+        });
         continue;
       }
       const content = built.value;
@@ -182,7 +215,7 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         return { ok: true, id: result.value.id, number: result.value.number };
       });
       if (!created.ok) {
-        await input.reply(t(created.errorKey, created.params));
+        await input.reply(t(created.errorKey, created.params), { reply_markup: backKeyboard });
         return;
       }
       draft = { id: created.id, number: created.number };
@@ -199,7 +232,7 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
       }));
     });
     if (channels.length === 0) {
-      await cancelWizard(draft.id);
+      await cancelWizard(draft.id, { screen: "broadcast-channels" });
       return;
     }
 
@@ -212,12 +245,19 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
     for (;;) {
       const input = await waitWizard();
       const data = input.callbackQuery?.data;
-      if (data === cb("cx")) {
-        await input.answerCallbackQuery();
-        await cancelWizard(draft.id);
+      if (isCancelData(data)) {
+        if (data === cb("cx")) await input.answerCallbackQuery();
+        await cancelWizard(draft.id, {
+          screen: "broadcast-channels",
+          reply: data === cb("cx"),
+        });
         return;
       }
       if (!data) {
+        if (input.message?.text === "/cancel") {
+          await cancelWizard(draft.id, { screen: "broadcast-channels", reply: false });
+          return;
+        }
         await input.reply(channelText(t, audienceCount), {
           reply_markup: channelKeyboard(t, channels, selectedIds),
         });
@@ -258,21 +298,25 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
 
     const firstSelected = channels.find((channel) => channel.id === selectedIds[0]) ?? channels[0];
     const timezone = firstSelected?.timezone ?? "UTC";
+    const timeKeyboard: InlineKeyboardMarkup = {
+      inline_keyboard: [
+        [{ text: t("audience-broadcast-now"), callback_data: cb("now") }, cancelButton(t)],
+      ],
+    };
     await ctx.reply(t("audience-broadcast-choose-time"), {
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: t("audience-broadcast-now"), callback_data: cb("now") }, cancelButton(t)],
-        ],
-      },
+      reply_markup: timeKeyboard,
     });
 
     let sendAt: Date | "now" | null;
     for (;;) {
       const input = await waitWizard();
       const data = input.callbackQuery?.data;
-      if (data === cb("cx")) {
-        await input.answerCallbackQuery();
-        await cancelWizard(draft.id);
+      if (isCancelData(data)) {
+        if (data === cb("cx")) await input.answerCallbackQuery();
+        await cancelWizard(draft.id, {
+          screen: "broadcast-time",
+          reply: data === cb("cx"),
+        });
         return;
       }
       if (data === cb("now")) {
@@ -286,13 +330,15 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         continue;
       }
       if (text === "/cancel") {
-        await cancelWizard(draft.id);
+        await cancelWizard(draft.id, { screen: "broadcast-time", reply: false });
         return;
       }
       const now = await conversation.external(() => clock.nowMs());
       const parsed = deps.posts.parseDateTime(text, { now: new Date(now), timezone });
       if (!parsed.ok) {
-        await input.reply(t(`posts-datetime-${parsed.error.code}`));
+        await input.reply(t(`posts-datetime-${parsed.error.code}`), {
+          reply_markup: timeKeyboard,
+        });
         continue;
       }
       sendAt = parsed.value;
@@ -316,12 +362,19 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
     for (;;) {
       const input = await waitWizard();
       const data = input.callbackQuery?.data;
-      if (data === cb("cx")) {
-        await input.answerCallbackQuery();
-        await cancelWizard(draft.id);
+      if (isCancelData(data)) {
+        if (data === cb("cx")) await input.answerCallbackQuery();
+        await cancelWizard(draft.id, {
+          screen: "broadcast-confirm",
+          reply: data === cb("cx"),
+        });
         return;
       }
       if (data !== cb("go")) {
+        if (input.message?.text === "/cancel") {
+          await cancelWizard(draft.id, { screen: "broadcast-confirm", reply: false });
+          return;
+        }
         if (input.callbackQuery) await input.answerCallbackQuery();
         continue;
       }
@@ -339,10 +392,12 @@ export function createBroadcastConversation(deps: BroadcastConversationDeps) {
         return { ok: true as const };
       });
       if (!scheduled.ok) {
-        await input.reply(t(scheduled.errorKey, scheduled.params));
+        await input.reply(t(scheduled.errorKey, scheduled.params), { reply_markup: backKeyboard });
         return;
       }
-      await input.reply(t("audience-broadcast-scheduled", { number: draft.number, when }));
+      await input.reply(t("audience-broadcast-scheduled", { number: draft.number, when }), {
+        reply_markup: backKeyboard,
+      });
       return;
     }
   };

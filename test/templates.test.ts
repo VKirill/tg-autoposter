@@ -11,6 +11,7 @@ import { createI18n, LOCALES_DIR, type I18n } from "../src/infrastructure/i18n/i
 import { createLogger, type Logger } from "../src/infrastructure/logger/index.js";
 import type { PostRow } from "../src/modules/posts/schema.js";
 import {
+  channelTemplates,
   hiddenReveals,
   hiddenTexts,
   postKeyboards,
@@ -341,6 +342,64 @@ describe("template rendering", () => {
   });
 });
 
+describe("template dialogs", () => {
+  async function regularTemplateRow() {
+    const f = fixture();
+    const rows = await db()
+      .select()
+      .from(channelTemplates)
+      .where(eq(channelTemplates.channelId, f.channel.id));
+    return rows.find((row) => row.profile === "regular");
+  }
+
+  it("cancels the signature dialog with a Back keyboard and does not save the next text", async () => {
+    const f = fixture();
+    const action = `tp|${f.channel.number}|r.sg`;
+    const cancelData = `tp|${f.channel.number}|r.sgx`;
+    const backData = `tp|${f.channel.number}|r.v`;
+
+    await pressButton(f.env, f.bot, OWNER, action);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-signature-prompt"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(cancelData);
+
+    await pressButton(f.env, f.bot, OWNER, cancelData);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("common-cancelled"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(backData);
+
+    await pressButton(f.env, f.bot, OWNER, backData);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(action);
+
+    await sendPrivateMessage(f.env, f.bot, OWNER, `Not a signature ${marker}`);
+    expect((await regularTemplateRow())?.signature ?? null).toBeNull();
+  });
+
+  it("returns from the watermark menu to the template menu", async () => {
+    const f = fixture();
+    const templateMenu = `tp|${f.channel.number}|r.v`;
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.wm`);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(templateMenu);
+
+    await pressButton(f.env, f.bot, OWNER, templateMenu);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.sg`);
+  });
+
+  it("answers a stale template-menu button and still accepts the signature", async () => {
+    const f = fixture();
+    const signature = `Signed ${marker}`;
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.sg`);
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.sgx`);
+
+    await pressButton(f.env, f.bot, OWNER, `tp|${f.channel.number}|r.v`);
+    expect(alertTexts().at(-1)).toBe(en("common-dialog-active"));
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-signature-prompt"));
+
+    await sendPrivateMessage(f.env, f.bot, OWNER, signature);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toBe(en("templates-saved"));
+    expect(lastButtons(f.env, f.bot, OWNER)).toContain(`tp|${f.channel.number}|r.v`);
+    expect((await regularTemplateRow())?.signature).toMatchObject({ text: signature });
+  });
+});
+
 describe("public interactions", () => {
   it("counts concurrent reaction votes exactly and throttles the keyboard refresh", async () => {
     const f = fixture();
@@ -598,5 +657,146 @@ describe("long formats", () => {
       .calls({ botId: f.bot.id, method: "sendPhoto" })
       .filter((call) => Number(call.params.chat_id) === OWNER.id);
     expect(ownerPhotos.at(-1)?.params.caption).toBe(shortened);
+  });
+});
+
+describe("channel default pin and delete screens", () => {
+  const lastOwnerMenuRows = (): InlineRows => {
+    const f = fixture();
+    const call = f.fake
+      .calls({ botId: f.bot.id })
+      .filter(
+        (c) =>
+          (c.method === "sendMessage" || c.method === "editMessageText") &&
+          Number(c.params.chat_id) === OWNER.id &&
+          c.params.reply_markup !== undefined,
+      )
+      .at(-1);
+    return markupRows(call);
+  };
+
+  it("lets the owner pick pin for 8 h and delete after 24 h and shows them on a new draft", async () => {
+    const f = fixture();
+    const ch = f.channel.number;
+
+    await pressButton(f.env, f.bot, OWNER, `tp|${ch}|r.df`);
+    const defaultButtons = lastButtons(f.env, f.bot, OWNER);
+    expect(defaultButtons).toContain(`td|${ch}|r.pm`);
+    expect(defaultButtons).toContain(`td|${ch}|r.dm`);
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.pm`);
+    const pinButtons = lastButtons(f.env, f.bot, OWNER);
+    expect(pinButtons).toContain(`td|${ch}|r.pn.480`);
+    expect(pinButtons).toContain(`td|${ch}|r.pf`);
+    expect(pinButtons).toContain(`td|${ch}|r.p0`);
+    expect(pinButtons).toContain(`tp|${ch}|r.df`);
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.pn.480`);
+    const afterPinButtons = lastOwnerMenuRows().flat();
+    expect(afterPinButtons.find((b) => b.callback_data === `td|${ch}|r.pm`)?.text).toBe(
+      `📌 ${en("posts-pin-for-value", { duration: "8 h" })}`,
+    );
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.dm`);
+    expect(botTexts(f.env, f.bot, OWNER).at(-1)).toContain("48");
+    const deleteButtons = lastButtons(f.env, f.bot, OWNER);
+    expect(deleteButtons).toContain(`td|${ch}|r.dl.1440`);
+    expect(deleteButtons).toContain(`td|${ch}|r.dl.0`);
+    expect(deleteButtons).toContain(`tp|${ch}|r.df`);
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.dl.1440`);
+    const afterDeleteButtons = lastOwnerMenuRows().flat();
+    expect(afterDeleteButtons.find((b) => b.callback_data === `td|${ch}|r.dm`)?.text).toBe(
+      `⏳ ${en("posts-delete-after-value", { duration: "24 h" })}`,
+    );
+
+    const draft = await f.draftFrom(OWNER, textUpdate(OWNER, `${SECRET} ${marker}`));
+    expect(draft.channelId).toBe(f.channel.id);
+    expect(draft.options).toMatchObject({
+      pin: true,
+      unpinAfterMinutes: 480,
+      deleteAfterMinutes: 1440,
+    });
+
+    const draftButtons = lastOwnerMenuRows().flat();
+    expect(draftButtons.find((b) => b.callback_data === `po|${draft.number}|pm.m`)?.text).toBe(
+      `📌 ${en("posts-pin-for-value", { duration: "8 h" })}`,
+    );
+    expect(draftButtons.find((b) => b.callback_data === `po|${draft.number}|dm.m`)?.text).toBe(
+      `⏳ ${en("posts-delete-after-value", { duration: "24 h" })}`,
+    );
+  });
+
+  it("keeps explicit draft pin and delete choices over channel defaults", async () => {
+    const f = fixture();
+    await f.templates.setTemplate(f.channel.id, "regular", {
+      defaults: { pin: true, unpinAfterMinutes: 480, deleteAfterMinutes: 1440 },
+    });
+    await connectTestChannel(f.env, f.bot, {
+      chatId: f.channel.telegramChatId - 10_000,
+      kind: "channel",
+      title: "Second",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+
+    const draft = await f.draftFrom(OWNER, textUpdate(OWNER, `${SECRET} ${marker}`));
+    expect(draft.channelId).toBeNull();
+
+    await pressButton(f.env, f.bot, OWNER, `po|${draft.number}|pm.m`);
+    await pressButton(f.env, f.bot, OWNER, `po|${draft.number}|pn.120.m`);
+    await pressButton(f.env, f.bot, OWNER, `po|${draft.number}|dm.m`);
+    await pressButton(f.env, f.bot, OWNER, `po|${draft.number}|dl.720.m`);
+
+    await pressButton(f.env, f.bot, OWNER, `p|${draft.number}|ch`);
+    await pressButton(f.env, f.bot, OWNER, `p|${draft.number}|chs.${f.channel.number}`);
+
+    const chosen = await postById(db(), draft.id);
+    expect(chosen.channelId).toBe(f.channel.id);
+    expect(chosen.options).toMatchObject({
+      pin: true,
+      unpinAfterMinutes: 120,
+      deleteAfterMinutes: 720,
+    });
+
+    const draftButtons = lastOwnerMenuRows().flat();
+    expect(draftButtons.find((b) => b.callback_data === `po|${draft.number}|pm.m`)?.text).toBe(
+      `📌 ${en("posts-pin-for-value", { duration: "2 h" })}`,
+    );
+    expect(draftButtons.find((b) => b.callback_data === `po|${draft.number}|dm.m`)?.text).toBe(
+      `⏳ ${en("posts-delete-after-value", { duration: "12 h" })}`,
+    );
+  });
+
+  it("rejects invalid presets and preserves legacy default callbacks", async () => {
+    const f = fixture();
+    const ch = f.channel.number;
+
+    await pressButton(f.env, f.bot, OWNER, `tp|${ch}|r.df`);
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.pn.999`);
+    expect(alertTexts().at(-1)).toBe(en("common-error-expired"));
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.bogus`);
+    expect(alertTexts().at(-1)).toBe(en("common-error-expired"));
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.un.720`);
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.dl.2870`);
+    const afterLegacy = lastOwnerMenuRows().flat();
+    expect(afterLegacy.find((b) => b.callback_data === `td|${ch}|r.pm`)?.text).toBe(
+      `📌 ${en("posts-pin-for-value", { duration: "12 h" })}`,
+    );
+    expect(afterLegacy.find((b) => b.callback_data === `td|${ch}|r.dm`)?.text).toBe(
+      `⏳ ${en("posts-delete-after-value", { duration: "48 h" })}`,
+    );
+
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.p0`);
+    await pressButton(f.env, f.bot, OWNER, `td|${ch}|r.dl.0`);
+    const afterClear = lastOwnerMenuRows().flat();
+    expect(afterClear.find((b) => b.callback_data === `td|${ch}|r.pm`)?.text).toBe(
+      `📌 ${en("posts-pin-none")}`,
+    );
+    expect(afterClear.find((b) => b.callback_data === `td|${ch}|r.dm`)?.text).toBe(
+      `⏳ ${en("posts-delete-none")}`,
+    );
   });
 });

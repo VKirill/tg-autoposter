@@ -12,12 +12,15 @@ import {
   createBotRateLimiter,
   createRedisConnection,
 } from "../src/infrastructure/queue/index.js";
+import type { ChannelsApi, TenantDirectory } from "../src/modules/channels/index.js";
 import type { ChannelRow } from "../src/modules/channels/schema.js";
+import { createPostsModule } from "../src/modules/posts/index.js";
 import { posts, slots, type PostRow } from "../src/modules/posts/schema.js";
 import { createManualClock, MINUTE_MS, type ManualClock } from "../src/shared/index.js";
 import { TEST_REDIS_URL } from "./setup/services.js";
 import {
   botTexts,
+  lastButtons,
   pressButton,
   sendPrivateMessage,
   setBotMember,
@@ -452,6 +455,105 @@ describe("telegram errors", () => {
   });
 });
 
+describe("navigation", () => {
+  it("schedule, slots and notes root screens reach the main menu", async () => {
+    for (const command of ["/schedule", "/slots", "/notes"]) {
+      await sendPrivateMessage(env, bot, OWNER, command);
+      expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+      await pressButton(env, bot, OWNER, "mm|home");
+      expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+        en("tenants-menu-title", { username: bot.username }),
+      );
+    }
+  });
+
+  it("scheduled card → reschedule → back returns to the post card", async () => {
+    const post = await draftFrom(OWNER);
+    await scheduleTomorrow(OWNER, post);
+
+    await sendPrivateMessage(env, bot, OWNER, `/post${post.number}`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|sch.c`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch.c`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|card`);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|card`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toContain(
+      `/post${post.number} · ${en("posts-status-scheduled")}`,
+    );
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|sch.c`);
+  });
+
+  it("/newdraft cancel clears note mode and opens the main menu", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/newdraft");
+    expect(lastButtons(env, bot, OWNER)).toContain("p|0|ncx");
+
+    await pressButton(env, bot, OWNER, "p|0|ncx");
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("tenants-menu-title", { username: bot.username }),
+    );
+
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(() => latestPost(db()));
+    expect(fresh.status).toBe("draft");
+  });
+
+  it("edit prompt cancel clears edit mode, so the next text is a new draft", async () => {
+    const original = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${original.number}|edit`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${original.number}|ecx`);
+
+    await pressButton(env, bot, OWNER, `p|${original.number}|ecx`);
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(async () => {
+      const latest = await latestPost(db());
+      return latest && latest.id !== original.id ? latest : null;
+    });
+    expect(fresh.status).toBe("draft");
+    expect((await noteById(db(), fresh.noteId ?? "")).content.text).toBe(`Fresh ${marker}`);
+    expect((await noteById(db(), original.noteId ?? "")).content.text).toBe(`Hello ${marker}`);
+  });
+
+  it("slot prompt cancel returns to the channel slots", async () => {
+    await pressButton(env, bot, OWNER, `sl|${channel.number}|add`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`sl|${channel.number}|adx`);
+
+    await pressButton(env, bot, OWNER, `sl|${channel.number}|adx`);
+    expect(botTexts(env, bot, OWNER).at(-1) ?? "").toContain(
+      en("posts-slots-title", { channel: "Main", timezone: channel.timezone }),
+    );
+    expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+  });
+
+  it("note rename cancel returns to the note card", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/newdraft");
+    await send(env, bot, textUpdate(OWNER, `Note ${marker}`));
+    const text = botTexts(env, bot, OWNER).at(-1) ?? "";
+    const noteNumber = Number(/\/note(\d+)/.exec(text)?.[1]);
+
+    await sendPrivateMessage(env, bot, OWNER, `/note${noteNumber}`);
+    await pressButton(env, bot, OWNER, `n|${noteNumber}|rn`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`n|${noteNumber}|rnx`);
+
+    await pressButton(env, bot, OWNER, `n|${noteNumber}|rnx`);
+    expect(botTexts(env, bot, OWNER).at(-1) ?? "").toContain(`/note${noteNumber} · `);
+  });
+
+  it("date prompt answers a stale button and cancel returns to the draft menu", async () => {
+    const post = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|dt`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`p|${post.number}|dtx`);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|menu`);
+    expect(alerts().at(-1)).toBe(en("common-dialog-active"));
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|dtx`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("posts-draft-menu", { number: post.number, channel: "Main" }),
+    );
+  });
+});
+
 describe("editing and notes", () => {
   it("14. editing a published text post edits the channel message", async () => {
     const post = await draftFrom(OWNER);
@@ -475,6 +577,38 @@ describe("editing and notes", () => {
     await send(env, bot, photoUpdate(OWNER, { caption: `Other ${marker}` }));
     expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("posts-edit-media-unsupported"));
     expect(channelCalls("editMessageCaption")).toHaveLength(0);
+  });
+
+  it("14c. clearing capture input keeps the next text a new draft", async () => {
+    const original = await draftFrom(OWNER);
+    await pressButton(env, bot, OWNER, `p|${original.number}|edit`);
+
+    const redis = createRedisConnection({ url: TEST_REDIS_URL, logger, role: "queue" });
+    try {
+      const postsApi = createPostsModule({
+        db: db(),
+        redis,
+        logger,
+        i18n,
+        queues: { publish: posting.publish, postLifecycle: posting.lifecycle },
+        channels: {} as unknown as ChannelsApi,
+        tenantDirectory: {} as unknown as TenantDirectory,
+        getBotApi: () => Promise.resolve(null),
+        rateLimiter: { acquire: () => Promise.resolve({ ok: true }) },
+      }).api;
+      expect(await postsApi.clearCaptureInput(channel.botId, OWNER.id)).toBe(true);
+    } finally {
+      await closeRedis(redis);
+    }
+
+    await send(env, bot, textUpdate(OWNER, `Fresh ${marker}`));
+    const fresh = await waitFor(async () => {
+      const latest = await latestPost(db());
+      return latest && latest.id !== original.id ? latest : null;
+    });
+    expect(fresh.status).toBe("draft");
+    expect((await noteById(db(), fresh.noteId ?? "")).content.text).toBe(`Fresh ${marker}`);
+    expect((await noteById(db(), original.noteId ?? "")).content.text).toBe(`Hello ${marker}`);
   });
 
   it("15. /newdraft saves a note; /note<N> → use creates a new draft", async () => {
@@ -525,5 +659,225 @@ describe("editing and notes", () => {
     expect([...page2.matchAll(/\/post(\d+)/g)].map((m) => Number(m[1]))).toEqual(
       planned.slice(10).map((p) => p.number),
     );
+  });
+});
+
+describe("button time picker", () => {
+  function setDec4_1437(): void {
+    clock.set(
+      DateTime.fromObject(
+        { year: 2026, month: 12, day: 4, hour: 14, minute: 37 },
+        { zone: channel.timezone },
+      ).toMillis(),
+    );
+  }
+
+  function lastInlineButtons() {
+    const msgCalls = fake
+      .calls({ botId: bot.id })
+      .filter(
+        (c) =>
+          (c.method === "sendMessage" || c.method === "editMessageText") &&
+          Number(c.params.chat_id) === OWNER.id,
+      );
+    const markup = msgCalls.at(-1)?.params.reply_markup as
+      { inline_keyboard?: Array<Array<{ text: string; callback_data?: string }>> } | undefined;
+    return markup?.inline_keyboard?.flat() ?? [];
+  }
+
+  function findButtonByText(buttons: ReturnType<typeof lastInlineButtons>, text: string) {
+    return buttons.find((b) => b.text === text);
+  }
+
+  it("1. renders past hours as •, answers nop silently, snaps current hour 14 → 40, and schedules 15:05 with settings", async () => {
+    setDec4_1437();
+    const post = await draftFrom(OWNER);
+    await db()
+      .update(posts)
+      .set({ options: { pin: true, unpinAfterMinutes: 120 } })
+      .where(eq(posts.id, post.id));
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    const initialButtons = lastInlineButtons();
+    const nopButtons = initialButtons.filter((b) => b.callback_data === `p|${post.number}|nop`);
+    // Hours 00..13 are in the past at 14:37 → 14 past-hour buttons rendered as "•"
+    const pastHourButtons = nopButtons.filter((b) => b.text === "•");
+    expect(pastHourButtons).toHaveLength(14);
+
+    // Pressing nop answers callbackQuery silently without editing the message
+    const editsBeforeNop = fake.calls({ botId: bot.id, method: "editMessageText" }).length;
+    const answersBeforeNop = fake.calls({ botId: bot.id, method: "answerCallbackQuery" }).length;
+    await pressButton(env, bot, OWNER, `p|${post.number}|nop`);
+    const answersAfterNop = fake.calls({ botId: bot.id, method: "answerCallbackQuery" });
+    expect(answersAfterNop).toHaveLength(answersBeforeNop + 1);
+    expect(answersAfterNop.at(-1)?.params.text).toBeUndefined();
+    expect(fake.calls({ botId: bot.id, method: "editMessageText" })).toHaveLength(editsBeforeNop);
+
+    // Choose current hour 14 → snaps to minute 40 and opens minutes view
+    const hour14Btn = findButtonByText(initialButtons, "14");
+    expect(hour14Btn?.callback_data).toBe(`p|${post.number}|k.20261204.14.40.m`);
+    await pressButton(env, bot, OWNER, hour14Btn!.callback_data!);
+    const min40Buttons = lastInlineButtons();
+    expect(findButtonByText(min40Buttons, "✅ 40")).toBeDefined();
+
+    // Go back to hours view, choose hour 15 → opens minutes view with relative time
+    await pressButton(env, bot, OWNER, `p|${post.number}|k.20261204.14.40.h`);
+    const hoursButtons = lastInlineButtons();
+    const hour15Btn = findButtonByText(hoursButtons, "15");
+    expect(hour15Btn?.callback_data).toBeDefined();
+    await pressButton(env, bot, OWNER, hour15Btn!.callback_data!);
+    const after15Text = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(after15Text).toContain("in 1 hour");
+
+    // Choose minute 05 → ✅ 05 and Apply time button
+    const minButtons = lastInlineButtons();
+    const min05Btn = findButtonByText(minButtons, "05");
+    expect(min05Btn?.callback_data).toBeDefined();
+    await pressButton(env, bot, OWNER, min05Btn!.callback_data!);
+    const after05Text = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(after05Text).toContain("in 28 minutes");
+    const after05Buttons = lastInlineButtons();
+    expect(findButtonByText(after05Buttons, "✅ 05")).toBeDefined();
+    const applyBtn = findButtonByText(after05Buttons, en("posts-picker-apply"));
+    expect(applyBtn?.callback_data).toBe(`p|${post.number}|ka.20261204.1505`);
+
+    // Press Apply time → confirmation screen with channel, date/time, and settings
+    await pressButton(env, bot, OWNER, applyBtn!.callback_data!);
+    const confirmText = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(confirmText).toContain("Main");
+    expect(confirmText).toContain("15:05");
+    expect(confirmText).toContain(en("posts-picker-confirm-settings"));
+    const confirmButtons = lastInlineButtons();
+    const yesBtn = findButtonByText(confirmButtons, en("posts-picker-confirm-yes"));
+    expect(yesBtn?.callback_data).toBe(`p|${post.number}|t.20261204.1505`);
+
+    // Press Yes, schedule → delayed publish job created with exact delay
+    await pressButton(env, bot, OWNER, yesBtn!.callback_data!);
+    const at = DateTime.fromObject(
+      { year: 2026, month: 12, day: 4, hour: 15, minute: 5 },
+      { zone: channel.timezone },
+    ).toJSDate();
+    const jobs = await posting.publish.getJobs(["delayed"]);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.opts.delay).toBe(at.getTime() - clock.nowMs());
+    const scheduledText = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(scheduledText).toContain("Main");
+    expect(scheduledText).toContain(`/post${post.number}`);
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|card`)).toBe(true);
+  });
+
+  it("2. preserves 15:05 across day strip selection and pages calendar to January 2027", async () => {
+    setDec4_1437();
+    const post = await draftFrom(OWNER);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    const hour15Btn = findButtonByText(lastInlineButtons(), "15");
+    await pressButton(env, bot, OWNER, hour15Btn!.callback_data!);
+    const min05Btn = findButtonByText(lastInlineButtons(), "05");
+    await pressButton(env, bot, OWNER, min05Btn!.callback_data!);
+
+    // Press next day (20261205) on the day strip → keeps 15:05
+    const nextDayBtn = lastInlineButtons().find((b) =>
+      b.callback_data?.startsWith(`p|${post.number}|k.20261205.`),
+    );
+    expect(nextDayBtn).toBeDefined();
+    await pressButton(env, bot, OWNER, nextDayBtn!.callback_data!);
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|ka.20261205.1505`)).toBe(true);
+
+    // Open calendar → shows Hide calendar and → to 202701
+    const showCalBtn = findButtonByText(lastInlineButtons(), en("posts-picker-show-calendar"));
+    expect(showCalBtn?.callback_data).toBeDefined();
+    await pressButton(env, bot, OWNER, showCalBtn!.callback_data!);
+    const calButtons = lastInlineButtons();
+    expect(findButtonByText(calButtons, en("posts-picker-hide-calendar"))).toBeDefined();
+    const nextMonthBtn = calButtons.find(
+      (b) => b.callback_data === `p|${post.number}|kc.202701.20261205.15.05`,
+    );
+    expect(nextMonthBtn).toBeDefined();
+
+    // Page to January 2027 and pick day 10
+    await pressButton(env, bot, OWNER, nextMonthBtn!.callback_data!);
+    const janButtons = lastInlineButtons();
+    const jan10Btn = janButtons.find(
+      (b) => b.callback_data === `p|${post.number}|kc.202701.20270110.15.05`,
+    );
+    expect(jan10Btn).toBeDefined();
+    await pressButton(env, bot, OWNER, jan10Btn!.callback_data!);
+    const afterJan10Buttons = lastInlineButtons();
+    expect(findButtonByText(afterJan10Buttons, "✅ 10")).toBeDefined();
+    expect(
+      afterJan10Buttons.some((b) => b.callback_data === `p|${post.number}|ka.20270110.1505`),
+    ).toBe(true);
+  });
+
+  it("3. reschedules from the post card (sch.c), supports Back to card, and updates publish job", async () => {
+    setDec4_1437();
+    const post = await draftFrom(OWNER);
+    await scheduleTomorrow(OWNER, post, "1100");
+    const tom = tomorrow();
+
+    // Open card and press sch.c
+    await sendPrivateMessage(env, bot, OWNER, `/post${post.number}`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch.c`);
+    const reschButtons = lastInlineButtons();
+    expect(findButtonByText(reschButtons, "✅ 11")).toBeDefined();
+    expect(reschButtons.some((b) => b.callback_data === `p|${post.number}|ka.${tom}.1100.c`)).toBe(
+      true,
+    );
+
+    // Back returns to post card
+    await pressButton(env, bot, OWNER, `p|${post.number}|card`);
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|sch.c`)).toBe(true);
+
+    // Open sch.c again, pick 16:30, Apply time, Yes, schedule
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch.c`);
+    const hour16Btn = findButtonByText(lastInlineButtons(), "16");
+    await pressButton(env, bot, OWNER, hour16Btn!.callback_data!);
+    const min30Btn = findButtonByText(lastInlineButtons(), "30");
+    await pressButton(env, bot, OWNER, min30Btn!.callback_data!);
+    await pressButton(env, bot, OWNER, `p|${post.number}|ka.${tom}.1630.c`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|t.${tom}.1630.c`);
+
+    const newAt = DateTime.fromFormat(`${tom}1630`, "yyyyLLddHHmm", {
+      zone: channel.timezone,
+    }).toJSDate();
+    const jobs = await posting.publish.getJobs(["delayed"]);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]?.opts.delay).toBe(newAt.getTime() - clock.nowMs());
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|card`)).toBe(true);
+  });
+
+  it("4. shows day occupancy header for other posts on the same day and supports legacy d./t.", async () => {
+    setDec4_1437();
+    const tom = tomorrow();
+    const p1 = await draftFrom(OWNER, textUpdate(OWNER, `First ${marker}`));
+    await pressButton(env, bot, OWNER, `p|${p1.number}|t.${tom}.1000`);
+    const p2 = await draftFrom(OWNER, textUpdate(OWNER, `Second ${marker}`));
+    await pressButton(env, bot, OWNER, `p|${p2.number}|t.${tom}.1800`);
+
+    const p3 = await draftFrom(OWNER, textUpdate(OWNER, `Third ${marker}`));
+    await pressButton(env, bot, OWNER, `p|${p3.number}|d.${tom}`);
+    const headerText = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(headerText).toContain("2 posts: 10:00, 18:00");
+  });
+
+  it("5. Enter manually (dt) → inline Cancel (dtx) returns to draft menu; /cancel exits to main menu", async () => {
+    setDec4_1437();
+    const post = await draftFrom(OWNER);
+
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|dt`);
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|dtx`)).toBe(true);
+
+    // Inline cancel returns to draft menu
+    await pressButton(env, bot, OWNER, `p|${post.number}|dtx`);
+    expect(lastButtons(env, bot, OWNER).includes(`p|${post.number}|sch`)).toBe(true);
+
+    // Enter manually again, then /cancel exits to main menu
+    await pressButton(env, bot, OWNER, `p|${post.number}|sch`);
+    await pressButton(env, bot, OWNER, `p|${post.number}|dt`);
+    await sendPrivateMessage(env, bot, OWNER, "/cancel");
+    const cancelText = botTexts(env, bot, OWNER).at(-1) ?? "";
+    expect(cancelText).toContain("Main menu");
   });
 });

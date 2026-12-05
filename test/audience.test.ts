@@ -14,6 +14,7 @@ import {
   broadcastDeliveries,
   broadcasts,
   subscribers,
+  welcomeMessages,
   type SubscriberRow,
 } from "../src/modules/audience/schema.js";
 import type { BotRightName } from "../src/modules/channels/models/channel-rights.js";
@@ -32,6 +33,7 @@ import {
   connectTestChannel,
   createTenantWithBot,
   deliver,
+  lastButtons,
   setBotMember,
 } from "./support/channel-fixtures.js";
 import {
@@ -41,7 +43,7 @@ import {
   waitFor,
   type PostingFixture,
 } from "./support/posting-fixtures.js";
-import { tgUser } from "./support/updates.js";
+import { callbackQuery, privateText, tgUser } from "./support/updates.js";
 import {
   chatJoinRequest,
   chatMemberUpdate,
@@ -126,6 +128,40 @@ async function configureJoin(input: {
 
 async function send(update: Update, bot = fx.bot): Promise<void> {
   await deliver(fx.env, bot, update);
+}
+
+async function press(data: string): Promise<string> {
+  const update = callbackQuery(OWNER, data, { chatId: OWNER.id, messageId: 1 });
+  await send(update);
+  return update.callback_query?.id ?? "";
+}
+
+function answerFor(callbackQueryId: string) {
+  return apiCalls("answerCallbackQuery").find(
+    (call) => call.params.callback_query_id === callbackQueryId,
+  );
+}
+
+function privateCalls() {
+  return fx.fake
+    .calls({ botId: fx.bot.id })
+    .filter(
+      (call) =>
+        (call.method === "sendMessage" || call.method === "editMessageText") &&
+        Number(call.params.chat_id) === OWNER.id,
+    );
+}
+
+function lastPrivateText(): string {
+  return String(privateCalls().at(-1)?.params.text ?? "");
+}
+
+function ownerButtons(): string[] {
+  return lastButtons(fx.env, fx.bot, OWNER);
+}
+
+async function welcomeRows() {
+  return db().select().from(welcomeMessages).where(eq(welcomeMessages.channelId, fx.channel.id));
 }
 
 async function subscriberOf(channelId: string, userId: number): Promise<SubscriberRow> {
@@ -595,8 +631,99 @@ describe("audience broadcasts", () => {
   });
 });
 
+describe("audience navigation dialogs", () => {
+  it("15. welcome Cancel at the content step returns toward the list and keeps later text unsaved", async () => {
+    const back = `au|${fx.channel.number}|wl`;
+    await press(`au|${fx.channel.number}|wa`);
+    expect(lastPrivateText()).toBe(
+      "Send the welcome message: text or one photo/video with a caption.",
+    );
+
+    await press("au|0|cx");
+
+    expect(lastPrivateText()).toBe("Cancelled.");
+    expect(ownerButtons()).toContain(back);
+    await press(back);
+    expect(lastPrivateText()).toContain("Welcome messages (0 of 5):");
+
+    await send(privateText(OWNER, "Not a welcome after cancel"));
+    expect(await welcomeRows()).toHaveLength(0);
+  });
+
+  it("16. welcome Cancel at the delay step returns toward the list and saves nothing", async () => {
+    const back = `au|${fx.channel.number}|wl`;
+    await press(`au|${fx.channel.number}|wa`);
+    await send(privateText(OWNER, "Welcome content that must be discarded"));
+    expect(lastPrivateText()).toBe("When to send it after the request?");
+    expect(ownerButtons()).toContain(`au|${fx.channel.number}|wt.0.0`);
+
+    await press("au|0|cx");
+
+    expect(lastPrivateText()).toBe("Cancelled.");
+    expect(ownerButtons()).toContain(back);
+    await press(back);
+    expect(lastPrivateText()).toContain("Welcome messages (0 of 5):");
+
+    await send(privateText(OWNER, "Text after the delay-step cancel"));
+    expect(await welcomeRows()).toHaveLength(0);
+  });
+
+  it("17. a stale button during the welcome dialog is answered and input still works", async () => {
+    await press(`au|${fx.channel.number}|wa`);
+
+    const staleQueryId = await press("bc|0|l.0");
+
+    expect(answerFor(staleQueryId)?.params.text).toBe("Finish the input or press Cancel first");
+    expect(lastPrivateText()).toBe(
+      "Send the welcome message: text or one photo/video with a caption.",
+    );
+
+    await send(privateText(OWNER, "Welcome content after a stale button"));
+    expect(lastPrivateText()).toBe("When to send it after the request?");
+    expect(ownerButtons()).toContain(`au|${fx.channel.number}|wt.0.0`);
+  });
+
+  it("18. broadcast Cancel buttons discard drafts and the local one shows Back to the list", async () => {
+    await press("bc|0|n");
+    await send(privateText(OWNER, "Broadcast draft that must be discarded"));
+    const draft = await waitFor(async () => {
+      const rows = await db()
+        .select()
+        .from(broadcasts)
+        .where(eq(broadcasts.tenantId, fx.channel.tenantId));
+      return rows[0] ?? null;
+    });
+    expect(draft.status).toBe("draft");
+
+    await press("bc|0|cx");
+
+    expect(lastPrivateText()).toBe("Cancelled.");
+    expect(ownerButtons()).toContain("bc|0|l.0");
+    expect(
+      await db().select().from(broadcasts).where(eq(broadcasts.tenantId, fx.channel.tenantId)),
+    ).toHaveLength(0);
+
+    await press("bc|0|n");
+    await send(privateText(OWNER, "Broadcast draft for the shared cancel"));
+    await waitFor(async () => {
+      const rows = await db()
+        .select()
+        .from(broadcasts)
+        .where(eq(broadcasts.tenantId, fx.channel.tenantId));
+      return rows[0] ?? null;
+    });
+
+    const sharedCancelQueryId = await press("mm|cancel");
+
+    expect(answerFor(sharedCancelQueryId)?.params.text).toBe("Cancelled.");
+    expect(
+      await db().select().from(broadcasts).where(eq(broadcasts.tenantId, fx.channel.tenantId)),
+    ).toHaveLength(0);
+  });
+});
+
 describe("audience webhook edge cases", () => {
-  it("13. a duplicated chat_join_request update is processed once", async () => {
+  it("19. a duplicated chat_join_request update is processed once", async () => {
     await configureJoin({ autoApprove: true });
     const userId = 800_000_301;
     const update = chatJoinRequest({
@@ -612,7 +739,7 @@ describe("audience webhook edge cases", () => {
     expect(apiCalls("approveChatJoinRequest")).toHaveLength(1);
   });
 
-  it("14. a join request for an inactive channel is ignored", async () => {
+  it("20. a join request for an inactive channel is ignored", async () => {
     await configureJoin({ autoApprove: true });
     await db().update(channels).set({ isActive: false }).where(eq(channels.id, fx.channel.id));
     fx.fake.clearCalls();

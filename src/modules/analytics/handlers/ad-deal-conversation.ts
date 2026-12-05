@@ -3,7 +3,12 @@ import type { InlineKeyboardButton, InlineKeyboardMarkup } from "grammy/types";
 
 import type { I18n, I18nParams, Locale } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext, type TenantRole } from "../../../shared/index.js";
 import { renderAdLabel } from "../models/ad-label.js";
 import { isValidInn } from "../models/inn.js";
@@ -77,6 +82,10 @@ export function dealKeyboard(t: T, postNo: number): InlineKeyboardMarkup {
   };
 }
 
+function dealBackKeyboard(t: T, postNo: number): InlineKeyboardMarkup {
+  return { inline_keyboard: [backRow(t, encodeCallbackData("ad", postNo, "d"))] };
+}
+
 function isWizardUpdate(ctx: BotConversationContext): boolean {
   const data = ctx.callbackQuery?.data;
   return ctx.message !== undefined || (typeof data === "string" && data.startsWith("ad|0|"));
@@ -98,10 +107,27 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       deps.i18n.defaultLocale) as Locale;
     const t: T = (key, params) => deps.i18n.t(locale, key, params);
     const tenant = actorOf(arg);
-    const waitWizard = () => conversation.waitUntil(isWizardUpdate);
+    const waitWizard = () =>
+      conversation.waitUntil(isWizardUpdate, { otherwise: answerStaleCallback });
 
-    async function stop(): Promise<false> {
-      await ctx.reply(t("analytics-ad-cancelled"));
+    async function stop(
+      options: {
+        readonly reply?: boolean;
+        readonly cancelled?: boolean;
+        readonly screen?: string;
+      } = {},
+    ): Promise<false> {
+      if (options.cancelled) {
+        ctx.log.debug(
+          { screen: options.screen ?? "ad-deal", origin: `post:${arg.postNo}` },
+          "analytics dialog cancelled",
+        );
+      }
+      if (options.reply !== false) {
+        await ctx.reply(t("analytics-ad-cancelled"), {
+          reply_markup: dealBackKeyboard(t, arg.postNo),
+        });
+      }
       return false;
     }
 
@@ -119,9 +145,13 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
           await answerCb(input);
-          return stop();
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
+          await answerCb(input);
+          return stop({ cancelled: true, screen: "price" });
         }
         if (data === convoCb("np")) {
           await answerCb(input);
@@ -157,7 +187,10 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       }
     }
 
-    async function askText(prompt: string, allowSkip: boolean): Promise<string | null | "cancel"> {
+    async function askText(
+      prompt: string,
+      allowSkip: boolean,
+    ): Promise<string | null | "cancel" | "cancel-command"> {
       await ctx.reply(prompt, {
         reply_markup: promptKeyboard(
           t,
@@ -167,7 +200,11 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
+          await answerCb(input);
+          return "cancel-command";
+        }
+        if (data === AD_CANCEL) {
           await answerCb(input);
           return "cancel";
         }
@@ -181,14 +218,17 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       }
     }
 
-    async function newAdvertiser(): Promise<string | null | "cancel"> {
+    async function newAdvertiser(): Promise<string | null | "cancel" | "cancel-command"> {
       const name = await askText(t("analytics-ask-adv-name"), false);
+      if (name === "cancel-command") return "cancel-command";
       if (name === "cancel" || name === null) return "cancel";
       const legalName = await askText(t("analytics-ask-adv-legal"), true);
+      if (legalName === "cancel-command") return "cancel-command";
       if (legalName === "cancel") return "cancel";
       let inn: string | null = null;
       for (;;) {
         const answer = await askText(t("analytics-ask-adv-inn"), true);
+        if (answer === "cancel-command") return "cancel-command";
         if (answer === "cancel") return "cancel";
         if (answer === null || isValidInn(answer)) {
           inn = answer;
@@ -197,6 +237,7 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
         await ctx.reply(t("analytics-inn-invalid"));
       }
       const contact = await askText(t("analytics-ask-adv-contact"), true);
+      if (contact === "cancel-command") return "cancel-command";
       if (contact === "cancel") return "cancel";
       const created = await conversation.external(() =>
         deps.advertisers.create(tenant, { name, legalName, inn, contact }),
@@ -233,16 +274,21 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
           await answerCb(input);
-          return stop();
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
+          await answerCb(input);
+          return stop({ cancelled: true, screen: "advertiser" });
         }
         let advertiserId: string | null | undefined;
         if (data === convoCb("as")) advertiserId = null;
         if (data === convoCb("an")) {
           await answerCb(input);
           const created = await newAdvertiser();
-          if (created === "cancel") return stop();
+          if (created === "cancel-command") return stop({ reply: false });
+          if (created === "cancel") return stop({ cancelled: true, screen: "advertiser-new" });
           if (created !== null) advertiserId = created;
         } else {
           const picked = /^ad\|0\|av\.(\d+)$/.exec(data ?? "");
@@ -280,9 +326,13 @@ export function createAdDealConversation(deps: AdDealConversationDeps) {
       for (;;) {
         const input = await waitWizard();
         const data = input.callbackQuery?.data;
-        if (input.message?.text === "/cancel" || data === AD_CANCEL) {
+        if (input.message?.text === "/cancel") {
           await answerCb(input);
-          return stop();
+          return stop({ reply: false });
+        }
+        if (data === AD_CANCEL) {
+          await answerCb(input);
+          return stop({ cancelled: true, screen: "erid" });
         }
         let erid: string | null | undefined;
         if (!requireErid && data === convoCb("sk")) erid = null;

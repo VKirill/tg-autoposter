@@ -27,6 +27,7 @@ tg-autoposter/
 │   ├── apps/                   # Composition roots (process entry points)
 │   │   ├── webhook-server.ts   # Health, webhook intake or polling for all active bots, primary bot bootstrap
 │   │   ├── bot-pipeline.ts     # Per-bot middleware order and error boundary
+│   │   ├── dialog-escape.ts    # Command and navigation escape from active input dialogs
 │   │   ├── bot-runtime.ts      # Shared module/pipeline composition for webhook-server and worker
 │   │   ├── tenant-directory.ts # Adapter: tenants public API → what other modules need
 │   │   ├── bot-api-provider.ts # Bot API by bot id for modules (no tokens)
@@ -41,7 +42,7 @@ tg-autoposter/
 │   │   ├── queue/              # Redis, queue names, scheduleJob, schedulers, job registry, per-bot rate limiter
 │   │   ├── crypto/             # Secret box (AES-256-GCM) for tokens, webhook secret hashing, signed tokens
 │   │   ├── i18n/               # Fluent wrapper: createI18n, t, negotiate
-│   │   ├── telegram/           # Api factory, bot registry, webhook route, polling, menus, pending input
+│   │   ├── telegram/           # Api factory, bot registry, webhook route, polling, menus, navigation, pending input
 │   │   ├── media/              # ffmpeg/sharp wrappers, Telegram file download, temp dirs
 │   │   ├── mtproto/            # Optional teleproto adapter for post views
 │   │   ├── llm/                # OpenAI-compatible DeepSeek client

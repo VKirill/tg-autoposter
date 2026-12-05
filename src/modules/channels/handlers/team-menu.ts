@@ -1,7 +1,7 @@
 import type { Composer } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { backRow, mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import {
   MEMBER_ROLES,
@@ -35,8 +35,20 @@ const ICONS: Readonly<Record<string, string>> = {
 
 const TEAM_CALLBACK = /^tm\|(\d+)\|(.+)$/;
 
+type TeamOrigin = "list" | "card";
+
 function cb(channelNumber: number, arg: string): string {
   return encodeCallbackData("tm", channelNumber, arg);
+}
+
+function withOrigin(arg: string, origin: TeamOrigin): string {
+  return origin === "card" ? `${arg}.c` : arg;
+}
+
+function splitOrigin(arg: string): { base: string; origin: TeamOrigin } {
+  return arg.endsWith(".c")
+    ? { base: arg.slice(0, -2), origin: "card" }
+    : { base: arg, origin: "list" };
 }
 
 function roleLabel(ctx: BotContext, member: Pick<TeamMemberView, "role" | "scope">): string {
@@ -56,20 +68,53 @@ function rows(buttons: InlineKeyboardButton[], perRow: number): InlineKeyboardBu
   return result;
 }
 
+function isTenantScope(tenant: TenantContext): boolean {
+  return tenant.role === "owner" || tenant.role === "admin";
+}
+
 /** `/team` and every `tm|…` button. */
 export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHandlerDeps): void {
   const { team, service, directory } = deps;
 
+  async function renderForbidden(ctx: BotContext): Promise<void> {
+    await showMenu(ctx, ctx.t("common-error-forbidden"), {
+      inline_keyboard: [mainMenuRow(ctx.t)],
+    });
+  }
+
+  async function canManageChannelTeam(
+    tenant: TenantContext,
+    channel: ChannelView,
+  ): Promise<boolean> {
+    return (await team.requirePermission(tenant, channel.id, "manage_team")).ok;
+  }
+
+  async function channelBackRow(
+    ctx: BotContext,
+    tenant: TenantContext,
+    channel: ChannelView,
+    origin: TeamOrigin,
+  ): Promise<InlineKeyboardButton[]> {
+    if (origin === "card") {
+      return backRow(ctx.t, encodeCallbackData("ch", channel.number, "card"));
+    }
+    if (!isTenantScope(tenant)) {
+      const manageable = await team.listChannelsWithPermission(tenant, "manage_team");
+      if (manageable.length <= 1) return mainMenuRow(ctx.t);
+    }
+    return backRow(ctx.t, cb(0, "list"));
+  }
+
   async function renderList(ctx: BotContext, tenant: TenantContext): Promise<void> {
     const channels = await team.listChannelsWithPermission(tenant, "manage_team");
-    const tenantScope = tenant.role === "owner" || tenant.role === "admin";
+    const tenantScope = isTenantScope(tenant);
     const first = channels[0];
     if (!tenantScope && channels.length === 1 && first) {
-      await renderChannel(ctx, tenant, first);
+      await renderChannel(ctx, tenant, first, "list");
       return;
     }
     if (!tenantScope && channels.length === 0) {
-      await showMenu(ctx, ctx.t("common-error-forbidden"), { inline_keyboard: [] });
+      await renderForbidden(ctx);
       return;
     }
     const buttons: InlineKeyboardButton[] = channels.map((channel) => ({
@@ -77,7 +122,9 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
       callback_data: cb(channel.number, "ch"),
     }));
     if (tenantScope) buttons.push({ text: ctx.t("team-all-channels"), callback_data: cb(0, "ch") });
-    await showMenu(ctx, ctx.t("team-choose-channel"), { inline_keyboard: rows(buttons, 1) });
+    await showMenu(ctx, ctx.t("team-choose-channel"), {
+      inline_keyboard: [...rows(buttons, 1), mainMenuRow(ctx.t)],
+    });
   }
 
   async function renderAllChannels(ctx: BotContext, tenant: TenantContext): Promise<void> {
@@ -89,7 +136,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
     await showMenu(ctx, lines.join("\n"), {
       inline_keyboard: [
         [{ text: ctx.t("team-btn-invite"), callback_data: cb(0, "inv") }],
-        [{ text: ctx.t("common-btn-back"), callback_data: cb(0, "list") }],
+        backRow(ctx.t, cb(0, "list")),
       ],
     });
   }
@@ -98,7 +145,12 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
     ctx: BotContext,
     tenant: TenantContext,
     channel: ChannelView,
+    origin: TeamOrigin,
   ): Promise<void> {
+    if (!(await canManageChannelTeam(tenant, channel))) {
+      await renderForbidden(ctx);
+      return;
+    }
     const members = await team.listMembers(tenant, channel.id);
     const lines = [ctx.t("team-title", { title: channel.title })];
     const buttons: InlineKeyboardButton[] = [];
@@ -108,15 +160,20 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
       if (member.scope === "channel") {
         buttons.push({
           text: `${icon(member)} ${name}`,
-          callback_data: cb(channel.number, `m.${member.telegramUserId}`),
+          callback_data: cb(channel.number, withOrigin(`m.${member.telegramUserId}`, origin)),
         });
       }
     }
     await showMenu(ctx, lines.join("\n"), {
       inline_keyboard: [
         ...rows(buttons, 1),
-        [{ text: ctx.t("team-btn-invite"), callback_data: cb(channel.number, "inv") }],
-        [{ text: ctx.t("common-btn-back"), callback_data: cb(0, "list") }],
+        [
+          {
+            text: ctx.t("team-btn-invite"),
+            callback_data: cb(channel.number, withOrigin("inv", origin)),
+          },
+        ],
+        await channelBackRow(ctx, tenant, channel, origin),
       ],
     });
   }
@@ -126,29 +183,35 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
     tenant: TenantContext,
     channel: ChannelView,
     userId: number,
+    origin: TeamOrigin,
   ): Promise<void> {
     const members = await team.listMembers(tenant, channel.id);
     const member = members.find((m) => m.scope === "channel" && m.telegramUserId === userId);
     if (!member) {
-      await renderChannel(ctx, tenant, channel);
+      await renderChannel(ctx, tenant, channel, origin);
       return;
     }
     const n = channel.number;
     const name = await displayName(directory, userId);
     const roleButtons = MEMBER_ROLES.map((role) => ({
       text: `${member.role === role ? "• " : ""}${ctx.t(`team-role-${role}`)}`,
-      callback_data: cb(n, `r.${userId}.${LETTER_BY_ROLE[role]}`),
+      callback_data: cb(n, withOrigin(`r.${userId}.${LETTER_BY_ROLE[role]}`, origin)),
     }));
     const permissionButtons = PERMISSIONS.map((permission, index) => ({
       text: `${member.permissions.has(permission) ? "✓" : "✗"} ${ctx.t(`team-perm-${permission}`)}`,
-      callback_data: cb(n, `p.${userId}.${index}`),
+      callback_data: cb(n, withOrigin(`p.${userId}.${index}`, origin)),
     }));
     await showMenu(ctx, `${icon(member)} ${name} — ${roleLabel(ctx, member)}`, {
       inline_keyboard: [
         roleButtons,
         ...rows(permissionButtons, 2),
-        [{ text: ctx.t("team-btn-remove"), callback_data: cb(n, `rm.${userId}`) }],
-        [{ text: ctx.t("common-btn-back"), callback_data: cb(n, "ch") }],
+        [
+          {
+            text: ctx.t("team-btn-remove"),
+            callback_data: cb(n, withOrigin(`rm.${userId}`, origin)),
+          },
+        ],
+        backRow(ctx.t, cb(n, withOrigin("ch", origin))),
       ],
     });
   }
@@ -157,6 +220,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
     ctx: BotContext,
     tenant: TenantContext,
     channel: ChannelView | null,
+    origin: TeamOrigin,
   ): Promise<void> {
     const n = channel?.number ?? 0;
     const actor: { role: EffectiveRole; scope: "tenant" | "channel" } | null = channel
@@ -167,9 +231,9 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
       inline_keyboard: [
         roles.map((role) => ({
           text: ctx.t(`team-role-${role}`),
-          callback_data: cb(n, `inv.${LETTER_BY_ROLE[role]}`),
+          callback_data: cb(n, withOrigin(`inv.${LETTER_BY_ROLE[role]}`, origin)),
         })),
-        [{ text: ctx.t("common-btn-back"), callback_data: cb(n, "ch") }],
+        backRow(ctx.t, cb(n, withOrigin("ch", origin))),
       ],
     });
   }
@@ -193,7 +257,8 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
       return;
     }
     const number = Number(ctx.match[1]);
-    const arg = ctx.match[2] ?? "";
+    const rawArg = ctx.match[2] ?? "";
+    const { base: arg, origin } = splitOrigin(rawArg);
     const channel = number === 0 ? null : await service.getChannelByNumber(tenant, number);
     if (number !== 0 && !channel) {
       await ctx.answerCallbackQuery({ text: ctx.t("channels-error-not-found") });
@@ -202,18 +267,40 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
 
     if (arg === "list") {
       await ctx.answerCallbackQuery();
+      ctx.log.debug({ screen: "team-chooser", origin: "team-channel" }, "team back");
       await renderList(ctx, tenant);
       return;
     }
     if (arg === "ch") {
       await ctx.answerCallbackQuery();
-      if (channel) await renderChannel(ctx, tenant, channel);
-      else await renderAllChannels(ctx, tenant);
+      ctx.log.debug(
+        { screen: channel ? "team-channel" : "team-all-channels", origin },
+        "team back",
+      );
+      if (channel) {
+        await renderChannel(ctx, tenant, channel, origin);
+      } else if (isTenantScope(tenant)) {
+        await renderAllChannels(ctx, tenant);
+      } else {
+        await renderForbidden(ctx);
+      }
       return;
     }
+
+    if (channel && !(await canManageChannelTeam(tenant, channel))) {
+      await ctx.answerCallbackQuery();
+      await renderForbidden(ctx);
+      return;
+    }
+    if (!channel && !isTenantScope(tenant)) {
+      await ctx.answerCallbackQuery();
+      await renderForbidden(ctx);
+      return;
+    }
+
     if (arg === "inv") {
       await ctx.answerCallbackQuery();
-      await renderInviteRoles(ctx, tenant, channel);
+      await renderInviteRoles(ctx, tenant, channel, origin);
       return;
     }
 
@@ -224,6 +311,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
       const result = await team.createInvite(tenant, { channelId: channel?.id ?? null, role });
       if (!result.ok) return fail(ctx, result.error);
       await ctx.answerCallbackQuery();
+      const teamCallback = channel ? cb(channel.number, withOrigin("ch", origin)) : cb(0, "ch");
       await ctx.reply(
         ctx.t("team-invite-created", {
           role: ctx.t(`team-role-${role}`),
@@ -234,6 +322,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
           ),
           link: result.value.link,
         }),
+        { reply_markup: { inline_keyboard: [backRow(ctx.t, teamCallback)] } },
       );
       return;
     }
@@ -248,7 +337,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
     switch (action) {
       case "m":
         await ctx.answerCallbackQuery();
-        await renderMember(ctx, tenant, channel, userId);
+        await renderMember(ctx, tenant, channel, userId, origin);
         return;
       case "r": {
         const role = extra ? ROLE_BY_LETTER[extra] : undefined;
@@ -256,14 +345,14 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
         const result = await team.setRole(tenant, channel.id, userId, role);
         if (!result.ok) return fail(ctx, result.error);
         await ctx.answerCallbackQuery();
-        await renderMember(ctx, tenant, channel, userId);
+        await renderMember(ctx, tenant, channel, userId, origin);
         return;
       }
       case "p": {
         const result = await team.togglePermission(tenant, channel.id, userId, Number(extra));
         if (!result.ok) return fail(ctx, result.error);
         await ctx.answerCallbackQuery();
-        await renderMember(ctx, tenant, channel, userId);
+        await renderMember(ctx, tenant, channel, userId, origin);
         return;
       }
       case "rm":
@@ -276,11 +365,11 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
               [
                 {
                   text: ctx.t("common-btn-confirm"),
-                  callback_data: cb(channel.number, `rmok.${userId}`),
+                  callback_data: cb(channel.number, withOrigin(`rmok.${userId}`, origin)),
                 },
                 {
                   text: ctx.t("common-btn-cancel"),
-                  callback_data: cb(channel.number, `m.${userId}`),
+                  callback_data: cb(channel.number, withOrigin(`m.${userId}`, origin)),
                 },
               ],
             ],
@@ -291,7 +380,7 @@ export function registerTeamMenu(composer: Composer<BotContext>, deps: ChannelHa
         const result = await team.removeMember(tenant, channel.id, userId);
         if (!result.ok) return fail(ctx, result.error);
         await ctx.answerCallbackQuery();
-        await renderChannel(ctx, tenant, channel);
+        await renderChannel(ctx, tenant, channel, origin);
         return;
       }
     }

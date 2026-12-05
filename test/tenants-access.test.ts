@@ -365,6 +365,7 @@ describe("/lang", () => {
       "tn|lang|ru",
       "tn|lang|en",
       "tn|lang|auto",
+      "mm|home",
     ]);
 
     await bot.send(callbackQuery(OWNER, "tn|lang|ru", { chatId: OWNER.id, messageId: 1 }));

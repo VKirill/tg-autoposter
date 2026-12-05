@@ -2,7 +2,11 @@ import { GrammyError, type Composer } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 import { DateTime } from "luxon";
 
-import type { BotContext, PendingInputStore } from "../../../infrastructure/telegram/index.js";
+import {
+  mainMenuRow,
+  type BotContext,
+  type PendingInputStore,
+} from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelCardSection, ChannelView, ChannelsApi } from "../../channels/index.js";
 import type { CalendarSyncService } from "../services/calendar-sync-service.js";
@@ -63,8 +67,11 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
     channel: ChannelView,
   ): Promise<void> {
     const back = backRow(ctx, channel.number);
+    const mainMenu = mainMenuRow(ctx.t);
     if (!deps.calendar.isEnabled()) {
-      await editOrReply(ctx, ctx.t("integrations-gcal-disabled"), { inline_keyboard: [back] });
+      await editOrReply(ctx, ctx.t("integrations-gcal-disabled"), {
+        inline_keyboard: [back, mainMenu],
+      });
       return;
     }
 
@@ -80,6 +87,7 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
         inline_keyboard: [
           [{ text: ctx.t("integrations-gcal-connect"), callback_data: cb(channel.number, "n") }],
           back,
+          mainMenu,
         ],
       });
       return;
@@ -104,6 +112,7 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
         ],
         [{ text: ctx.t("integrations-gcal-disconnect"), callback_data: cb(channel.number, "x") }],
         back,
+        mainMenu,
       ],
     });
   }
@@ -166,6 +175,10 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
     if (arg === "c") {
       await deps.pendingInput.clear(ctx.botRecord.id, ctx.from.id);
       await ctx.answerCallbackQuery();
+      ctx.log.debug(
+        { screen: "calendar-connect", origin: `channel:${channel.number}` },
+        "integrations dialog cancelled",
+      );
       await renderScreen(ctx, tenant, channel);
       return;
     }
@@ -222,7 +235,6 @@ export function registerCalendarMenu(composer: Composer<BotContext>, deps: Calen
 
     if (ctx.message.text.trim() === "/cancel") {
       await deps.pendingInput.clear(botId, userId);
-      await ctx.reply(ctx.t("common-cancelled"));
       return;
     }
     if (!ctx.tenant || ctx.message.text.trim().startsWith("/")) return next();

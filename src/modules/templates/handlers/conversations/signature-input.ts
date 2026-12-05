@@ -2,13 +2,22 @@ import type { Conversation } from "@grammyjs/conversations";
 
 import type { I18n } from "../../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../../infrastructure/logger/index.js";
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
 import { SIGNATURE_MAX_UNITS, type EntityJson } from "../../models/template-values.js";
 import type { TemplateService } from "../../services/template-service.js";
-import { conversationTools, MAX_ATTEMPTS, type TemplateConversationArg } from "./shared.js";
+import {
+  cancelKeyboard,
+  conversationTools,
+  finishDialogCancel,
+  isDialogInput,
+  MAX_ATTEMPTS,
+  templateCancelData,
+  type TemplateConversationArg,
+} from "./shared.js";
 
 export const SIGNATURE_CONVERSATION = "templates-signature-input";
 
@@ -27,12 +36,21 @@ export function createSignatureConversation(deps: TemplateConversationDeps) {
     arg: TemplateConversationArg,
   ): Promise<void> {
     const { t, tenant, backKeyboard } = conversationTools(deps.i18n, arg);
-    await ctx.reply(t("templates-signature-prompt"));
+    const cancelData = templateCancelData(arg, "sgx");
+    await ctx.reply(t("templates-signature-prompt"), {
+      reply_markup: cancelKeyboard(t, cancelData),
+    });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message");
+      const answer = await conversation.waitUntil((input) => isDialogInput(input, cancelData), {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await finishDialogCancel(answer, t, backKeyboard, "signature-input", "template-menu");
+        return;
+      }
       const message = answer.message;
+      if (!message) continue;
       if (message.text === "/cancel") {
-        await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
       if (message.text === undefined) {

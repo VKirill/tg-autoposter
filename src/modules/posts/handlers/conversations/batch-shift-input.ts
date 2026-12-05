@@ -3,11 +3,18 @@ import type { Redis } from "ioredis";
 
 import type { I18n, I18nParams } from "../../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../../infrastructure/logger/index.js";
-import type {
-  BotContext,
-  BotConversationContext,
+import {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
 } from "../../../../infrastructure/telegram/index.js";
-import type { TenantContext, TenantRole } from "../../../../shared/index.js";
+import {
+  encodeCallbackData,
+  type TenantContext,
+  type TenantRole,
+} from "../../../../shared/index.js";
 import { parseDurationMinutes } from "../../models/post-lifecycle.js";
 import { createBatchSelection } from "../../services/batch-selection.js";
 import type { BatchResult, BatchService } from "../../services/batch-service.js";
@@ -39,6 +46,12 @@ export interface BatchShiftDeps {
   readonly redis: Redis;
   readonly logger: Logger;
   resultText(t: (key: string, params?: I18nParams) => string, result: BatchResult): string;
+  /** Redraws the batch page the shift dialog came from. */
+  renderOrigin?(
+    ctx: BotConversationContext,
+    tenant: TenantContext,
+    channelNo: number,
+  ): Promise<void>;
 }
 
 /** Custom shift for the selected posts (up to 3 tries). */
@@ -57,18 +70,41 @@ export function createBatchShiftConversation(deps: BatchShiftDeps) {
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
-    await ctx.reply(t("posts-batch-shift-prompt"));
+    const cancelData = encodeCallbackData("ba", arg.channelNo, "shx");
+    const backKeyboard = {
+      inline_keyboard: [backRow(t, encodeCallbackData("bm", arg.channelNo, "0"))],
+    };
+    const isDialogInput = (input: BotConversationContext): boolean =>
+      input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
+
+    await ctx.reply(t("posts-batch-shift-prompt"), {
+      reply_markup: { inline_keyboard: [cancelRow(t, cancelData)] },
+    });
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const answer = await conversation.waitFor("message:text");
-      const text = answer.message.text.trim();
+      const answer = await conversation.waitUntil(isDialogInput, {
+        otherwise: answerStaleCallback,
+      });
+      if (answer.callbackQuery?.data === cancelData) {
+        await answer.answerCallbackQuery();
+        answer.log.debug(
+          { screen: "batch-shift", origin: `batch:${arg.channelNo}` },
+          "posts dialog cancelled",
+        );
+        if (deps.renderOrigin) await deps.renderOrigin(answer, tenant, arg.channelNo);
+        else await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
+        return;
+      }
+      const text = (answer.message?.text ?? "").trim();
       if (text === "/cancel") {
-        await answer.reply(t("posts-duration-cancelled"));
         return;
       }
       const delta = parseShiftMinutes(text);
       log.debug({ ok: delta !== null, attempt }, "batch shift input");
       if (delta === null) {
-        await answer.reply(t("posts-duration-invalid"));
+        await answer.reply(
+          t("posts-duration-invalid"),
+          attempt === MAX_ATTEMPTS ? { reply_markup: backKeyboard } : {},
+        );
         continue;
       }
       // Replays store this value, so return plain text only.
@@ -82,9 +118,8 @@ export function createBatchShiftConversation(deps: BatchShiftDeps) {
         await selection.clear();
         return deps.resultText(t, result);
       });
-      await answer.reply(reply);
+      await answer.reply(reply, { reply_markup: backKeyboard });
       return;
     }
-    await ctx.reply(t("posts-duration-cancelled"));
   };
 }

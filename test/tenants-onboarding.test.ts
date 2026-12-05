@@ -217,6 +217,28 @@ describe("hosted /start", () => {
     expect(hint?.markup.inline_keyboard?.[0]?.[0]?.callback_data).toBe("tn|paste");
   });
 
+  it("the reply-keyboard cancel button dismisses the managed-bot keyboard", async () => {
+    const { bot } = await setup({ hostedMode: true, adminIds: [A.id] });
+    await bot.send(privateText(B, "/start"));
+    const [guide] = sentTo(B);
+    const cancelText = en("common-btn-cancel");
+    expect(guide?.markup.keyboard?.[1]?.[0]?.text).toBe(cancelText);
+
+    await bot.send(privateText(B, cancelText));
+    const cancelCall = fake
+      .calls({ method: "sendMessage", botId: primary.id })
+      .filter(
+        (call) =>
+          Number(call.params.chat_id) === B.id && call.params.text === en("common-cancelled"),
+      )
+      .at(-1);
+    expect(
+      (cancelCall?.params.reply_markup as { remove_keyboard?: boolean } | undefined)
+        ?.remove_keyboard,
+    ).toBe(true);
+    expect(texts(B).at(-1)).toBe(en("tenants-onboarding-paste-hint"));
+  });
+
   it("row 7: without admins everyone gets the guide and nobody claims", async () => {
     const { bot } = await setup({ hostedMode: true });
     await bot.send(privateText(B, "/start"));

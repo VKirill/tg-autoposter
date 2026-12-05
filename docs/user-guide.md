@@ -1,7 +1,7 @@
 ---
 title: User guide
 status: active
-updated: 2026-12-03
+updated: 2026-12-04
 tags: [users, guide, telegram]
 ---
 
@@ -18,6 +18,12 @@ tags: [users, guide, telegram]
 **Свой сервер.** Откройте бота вашей установки и отправьте `/start`. Если список администраторов пуст и вы первый пользователь, вы становитесь владельцем установки. Если администраторы уже заданы, доступ есть только у них и членов команд каналов.
 
 Один бот обслуживает одного владельца и его команды. Не подключайте один и тот же токен к двум сервисам: последний webhook перезапишет предыдущий.
+
+### Навигация и отмена
+
+На корневых экранах есть кнопка «🏠 Главное меню»; на более глубоких экранах — «⬅️ Назад». У каждого шага, где бот ждёт ответ, есть кнопка «✖️ Отмена».
+
+`/cancel`, любая другая команда бота или кнопка «🏠 Главное меню» сразу закрывают активный диалог ввода. Кнопка «✖️ Отмена» делает то же самое. Частично введённые данные не сохраняются.
 
 ### Подключение канала, группы или форума
 
@@ -39,7 +45,12 @@ tags: [users, guide, telegram]
 1. Отправьте `/newpost` или просто пришлите боту текст, фото, видео, документ, аудио или альбом. Можно переслать готовое сообщение.
 2. Бот сохранит черновик `/post<N>`. Выберите канал кнопкой «Выбрать канал».
 3. Выберите действие: «Опубликовать сейчас», «Запланировать» или «В ближайший слот».
-4. При ручном планировании выберите день и время или отправьте дату текстом, например `26.11 11:00`, `завтра 9:00`, `через 2 часа` или `+30m`. Время понимается в часовом поясе канала.
+4. Кнопка «Запланировать» (и перенос времени из карточки поста) открывает кнопочный выбор времени:
+   - в шапке показана занятость выбранного дня — сколько постов уже запланировано и на какое время;
+   - лента из трёх дней со стрелками перелистывания и раскрывающийся календарь на месяц («🗓 Показать календарь»);
+   - сетка часов 4×6 (прошедшие и недоступные слоты помечены `•`) и сетка минут с шагом 5 минут (`00`–`55`);
+   - экран подтверждения с каналом, относительным временем, активными настройками закрепления/удаления и кнопками «Да, запланировать» и «Внести исправления».
+     Кнопка «⌨️ Ввести вручную» принимает дату текстом: `26.11 11:00`, `завтра 9:00`, `через 2 часа` или `+30m` в часовом поясе канала.
 5. Откройте `/schedule`, чтобы увидеть контент-план на ближайшие 14 дней, карточку поста, перенос, отмену и выбор нескольких постов для пакетного редактирования.
 
 Сетка слотов настраивается в разделе «🕘 Слоты» главного меню или командой `/slots`. Пример строки: `пн-пт 09:00 18:00`, `ежедневно 12:00` или `сб 11:00 реклама`. Отдельные рекламные слоты помечаются словом `реклама`. Черновик можно поставить в ближайший свободный слот в пределах четырёх недель.
@@ -48,9 +59,11 @@ tags: [users, guide, telegram]
 
 ### Публикация, закрепление и удаление
 
-В настройках поста можно включить закрепление, выбрать время автоматического открепления и удаления, а также тихую отправку и защиту от пересылки. В форуме можно выбрать тему.
+На карточке черновика, запланированного или опубликованного поста и в настройках поста отображаются текущие значения: например, «📌 Не закреплять», «Закрепить на 2 ч», «Закреплён навсегда», «⏳ Не удалять» или «Удалить через 24 ч». Также здесь доступны тихая отправка, защита от пересылки и выбор темы в форуме.
 
-Telegram разрешает боту удалять сообщения только в течение 48 часов после отправки. Поэтому автоматическое удаление выполняется не позднее чем через 47 часов 50 минут. Если выбран более поздний срок или удаление уже невозможно, бот пришлёт редактору напоминание с кнопками «✅ Удалил вручную» и «⏰ Напомнить завтра».
+Нажатие на кнопку закрепления открывает отдельный экран с вариантами «Закрепить навсегда», «Не закреплять», 16 быстрыми пресетами длительности от 1 ч до 10 д и кнопкой «⌨️ Ввести вручную». Выбор длительности включает закрепление и автоматически открепляет пост по истечении срока.
+
+Нажатие на кнопку удаления открывает экран автоудаления с 16 пресетами от 1 ч до 10 д, вариантом «Не удалять» и «⌨️ Ввести вручную». Telegram разрешает боту удалять сообщения только в течение 48 часов после отправки, поэтому автоматическое удаление выполняется не позднее чем через 47 часов 50 минут. Если выбран более поздний срок или удаление уже невозможно, бот пришлёт редактору напоминание с кнопками «✅ Удалил вручную» и «⏰ Напомнить завтра».
 
 Повторяющийся пост настраивается кнопкой «🔁 Повтор» в карточке исходного поста: ежедневно, каждые несколько часов или дней, по выбранным дням недели, с датой окончания или ограничением числа запусков. Отмена исходного повторения останавливает будущие копии.
 
@@ -63,7 +76,7 @@ Telegram разрешает боту удалять сообщения толь�
 - реакции с счётчиками;
 - скрытое продолжение: короткий ответ открывается во всплывающем окне, длинный — в личном чате с ботом;
 - викторина с правильным ответом, объяснением и статистикой;
-- настройки по умолчанию: закрепление, открепление, удаление, тихая отправка и защита контента;
+- настройки по умолчанию: закрепление, открепление, удаление (через те же экраны пресетов; подставляются в новые черновики, если не переопределены в самом посте), тихая отправка и защита контента;
 - текстовый или PNG-водяной знак для фото, видео и альбомов.
 
 В карточке черновика фотоальбом можно превратить в слайд-шоу. Кнопка предпросмотра в шаблоне показывает, как пост будет выглядеть в конкретном канале.
@@ -113,23 +126,26 @@ Telegram разрешает боту удалять сообщения толь�
 
 ### Команды бота
 
-| Команда        | Описание            |
-| -------------- | ------------------- |
-| `/start`       | Главное меню        |
-| `/newpost`     | Новый пост          |
-| `/schedule`    | Контент-план        |
-| `/notes`       | Заметки             |
-| `/channels`    | Каналы              |
-| `/addchannel`  | Подключить канал    |
-| `/addgroup`    | Подключить группу   |
-| `/team`        | Команда             |
-| `/settings`    | Настройки           |
-| `/statistic`   | Статистика          |
-| `/advertisers` | Рекламодатели       |
-| `/broadcast`   | Рассылка            |
-| `/updatebot`   | Обновить токен бота |
-| `/lang`        | Язык / Language     |
-| `/help`        | Помощь              |
+| Команда        | Описание              |
+| -------------- | --------------------- |
+| `/start`       | Главное меню          |
+| `/newpost`     | Новый пост            |
+| `/schedule`    | Контент-план          |
+| `/slots`       | Слоты                 |
+| `/notes`       | Заметки               |
+| `/channels`    | Каналы                |
+| `/addchannel`  | Подключить канал      |
+| `/addgroup`    | Подключить группу     |
+| `/team`        | Команда               |
+| `/settings`    | Настройки             |
+| `/statistic`   | Статистика            |
+| `/advertisers` | Рекламодатели         |
+| `/broadcast`   | Рассылка              |
+| `/updatebot`   | Обновить токен бота   |
+| `/lang`        | Язык / Language       |
+| `/help`        | Помощь                |
+| `/cancel`      | Отменить текущий ввод |
+| `/admin`       | Админка               |
 
 ## English
 
@@ -140,6 +156,12 @@ Telegram разрешает боту удалять сообщения толь�
 **Self-hosted instance.** Open the bot of your installation and send `/start`. If the admin list is empty and you are the first user, you claim the instance. If admins are already configured, only they and channel team members have access.
 
 One bot belongs to one owner and that owner's channel teams. Do not connect the same token to two services: the newest webhook replaces the previous one.
+
+### Navigation and cancelling
+
+Root screens include “🏠 Main menu”; deeper screens include “⬅️ Back”. Every prompt where the bot waits for input has a “✖️ Cancel” button.
+
+`/cancel`, any other bot command or the “🏠 Main menu” button closes the active input dialog immediately. The “✖️ Cancel” button does the same. Partially entered data is not saved.
 
 ### Connecting a channel, group or forum
 
@@ -161,7 +183,12 @@ Welcome messages additionally need the right to send welcome messages. If a righ
 1. Send `/newpost`, or simply send the bot text, a photo, video, document, audio or an album. Forwarding an existing message also works.
 2. The bot saves draft `/post<N>`. Choose the destination with “Choose channel”.
 3. Choose “Publish now”, “Schedule” or “Next free slot”.
-4. For manual scheduling pick a day and time, or type a date such as `26.11 11:00`, `tomorrow 9:00`, `in 2 hours` or `+30m`. The time is read in the channel's time zone.
+4. Tapping “Schedule” (or rescheduling from a post card) opens the button time picker:
+   - the header shows day occupancy — how many posts are already scheduled on the chosen day and their times;
+   - a three-day strip with navigation arrows and an expandable monthly calendar (“🗓 Show calendar”);
+   - a 4×6 hour grid (past or unavailable slots marked `•`) and a 5-minute grid (`00`–`55`);
+   - a confirmation screen showing the channel, relative time, active pin/delete settings, and “Yes, schedule” / “Make changes” buttons.
+     “⌨️ Enter manually” still accepts text formats such as `26.11 11:00`, `tomorrow 9:00`, `in 2 hours` or `+30m` in the channel's time zone.
 5. Open `/schedule` for the next 14 days of the content plan, post cards, rescheduling, cancellation and batch editing of selected posts.
 
 The weekly slot grid lives in the “🕘 Slots” main-menu section or behind `/slots`. Examples: `mon-fri 09:00 18:00`, `daily 12:00`, `sat 11:00 ad`. The word `ad` marks advertising slots. A draft can take the next free slot within four weeks.
@@ -170,9 +197,11 @@ Post text can be up to 4096 characters, a media caption up to 1024, and an album
 
 ### Publishing, pinning and deletion
 
-In post settings you can enable pinning, choose automatic unpin and delete times, silent delivery, content protection and, in a forum, the topic.
+The draft menu, post cards (draft, scheduled, published) and post settings show the current values directly on the buttons: for example, “📌 Don't pin”, “Pin for 2 h”, “Pinned forever”, “⏳ Don't delete” or “Delete after 24 h”. Silent delivery, content protection and, in a forum, the topic are configured here too.
 
-Telegram lets a bot delete messages only within 48 hours after they were sent. Automatic deletion therefore runs no later than 47 hours 50 minutes after publishing. For a later time, or when deletion is no longer possible, the bot reminds the editor with “✅ Deleted manually” and “⏰ Remind me tomorrow” buttons.
+Tapping the pin button opens a dedicated screen with “Pin forever”, “Don't pin”, 16 quick duration presets from 1 h to 10 d, and “⌨️ Enter manually”. Picking a duration turns pinning on and automatically unpins the post after that time.
+
+Tapping the delete button opens the auto-delete screen with 16 quick presets from 1 h to 10 d, “Don't delete”, and “⌨️ Enter manually”. Telegram lets a bot delete messages only within 48 hours after they were sent. Automatic deletion therefore runs no later than 47 hours 50 minutes after publishing. For a later time, or when deletion is no longer possible, the bot reminds the editor with “✅ Deleted manually” and “⏰ Remind me tomorrow” buttons.
 
 Use “🔁 Repeat” on the original post card for recurring publication: daily, every few hours or days, or on chosen weekdays, with an end date or a run-count limit. Cancelling the original repeat stops future child posts.
 
@@ -185,7 +214,7 @@ Open a channel through `/channels` and choose “🎨 Template”. Regular and a
 - reaction buttons with counters;
 - hidden continuation: short answers open in a popup, long ones in a private chat with the bot;
 - a quiz with the correct answer, explanation and answer statistics;
-- default pinning, unpinning, deletion, silent and protected-post settings;
+- default pinning, unpinning, deletion (using the same preset screens; populated on new drafts unless overridden on the draft), silent and protected-post settings;
 - a text or PNG watermark for photos, videos and albums.
 
 A photo album can be turned into a slideshow video from the draft card. The template preview shows how a post will look in that channel.
@@ -240,6 +269,7 @@ Subscribers who open the bot through that button join the channel's subscriber b
 | `/start`       | Main menu            |
 | `/newpost`     | New post             |
 | `/schedule`    | Content plan         |
+| `/slots`       | Slots                |
 | `/notes`       | Notes                |
 | `/channels`    | Channels             |
 | `/addchannel`  | Connect a channel    |
@@ -252,6 +282,8 @@ Subscribers who open the bot through that button join the channel's subscriber b
 | `/updatebot`   | Update the bot token |
 | `/lang`        | Language / Язык      |
 | `/help`        | Help                 |
+| `/cancel`      | Cancel current input |
+| `/admin`       | Admin                |
 
 ## See Also
 

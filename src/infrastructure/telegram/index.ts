@@ -23,6 +23,17 @@ export {
 export { conversationStorageFor, createRedisVersionedStorage } from "./conversation-storage.js";
 export { createMenuRegistry, type MenuRegistry, type MenuSection } from "./menu-registry.js";
 export {
+  answerStaleCallback,
+  backRow,
+  cancelRow,
+  CANCEL_CALLBACK,
+  MAIN_MENU_CALLBACK,
+  mainMenuButton,
+  mainMenuRow,
+  withMainMenu,
+  type NavigationTranslate,
+} from "./navigation.js";
+export {
   createPendingInputStore,
   type PendingInput,
   type PendingInputStore,

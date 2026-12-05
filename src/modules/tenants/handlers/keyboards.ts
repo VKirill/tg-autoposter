@@ -60,6 +60,7 @@ export function createBotKeyboard(t: Translate): ReplyKeyboardMarkup {
           },
         },
       ],
+      [{ text: t("common-btn-cancel") }],
     ],
     resize_keyboard: true,
     one_time_keyboard: true,

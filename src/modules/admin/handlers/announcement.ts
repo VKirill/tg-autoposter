@@ -3,7 +3,11 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import type { Redis } from "ioredis";
 
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import {
+  answerStaleCallback,
+  backRow,
+  type BotContext,
+} from "../../../infrastructure/telegram/index.js";
 import type { TenantsModule } from "../../tenants/index.js";
 import { formatAdminCallback, hexToUuid, parseAdminCallback } from "../models/admin-callback.js";
 import type { AnnouncementService } from "../services/announcement-service.js";
@@ -19,7 +23,7 @@ export interface AnnouncementComposerDeps {
 const AWAIT_TTL_SECONDS = 600;
 const EMPTY_HEX = "0".repeat(32);
 
-function awaitKey(botId: string, userId: number): string {
+export function announcementAwaitKey(botId: string, userId: number): string {
   return `admin:await-ann:${botId}:${userId}`;
 }
 
@@ -53,6 +57,12 @@ function previewKeyboard(ctx: BotContext, announcementHex: string): InlineKeyboa
   };
 }
 
+function homeBackKeyboard(ctx: BotContext): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [backRow(ctx.t, formatAdminCallback("home", 0), "admin-button-back")],
+  };
+}
+
 function progressKeyboard(ctx: BotContext, announcementHex: string): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
@@ -71,17 +81,26 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
   const composer = new Composer<BotContext>();
   const log = deps.logger.child({ component: "admin-announcements" });
 
+  composer.chatType("private").on("callback_query", async (ctx, next) => {
+    if (ctx.botRecord.kind !== "primary" || !ctx.from) return next();
+    if ((await deps.redis.get(announcementAwaitKey(ctx.botRecord.id, ctx.from.id))) !== "1")
+      return next();
+    const parsed = ctx.callbackQuery.data ? parseAdminCallback(ctx.callbackQuery.data) : null;
+    if (parsed?.action.startsWith("ann")) return next();
+    await answerStaleCallback(ctx);
+  });
+
   composer.chatType("private").on("message", async (ctx, next) => {
     if (ctx.botRecord.kind !== "primary" || !ctx.from) return next();
     if (ctx.message.text?.startsWith("/")) return next();
-    const key = awaitKey(ctx.botRecord.id, ctx.from.id);
+    const key = announcementAwaitKey(ctx.botRecord.id, ctx.from.id);
     if ((await deps.redis.get(key)) !== "1") return next();
     if (!(await isPrimaryInstanceAdmin(ctx, deps.tenants))) {
       await deps.redis.del(key);
       return denyAdmin(ctx);
     }
     if (ctx.message.media_group_id) {
-      await ctx.reply(ctx.t("admin-ann-album-unsupported"));
+      await ctx.reply(ctx.t("admin-ann-album-unsupported"), { reply_markup: promptKeyboard(ctx) });
       return;
     }
 
@@ -107,7 +126,12 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
     await ctx.answerCallbackQuery();
 
     if (parsed.action === "annnew") {
-      await deps.redis.set(awaitKey(ctx.botRecord.id, ctx.from.id), "1", "EX", AWAIT_TTL_SECONDS);
+      await deps.redis.set(
+        announcementAwaitKey(ctx.botRecord.id, ctx.from.id),
+        "1",
+        "EX",
+        AWAIT_TTL_SECONDS,
+      );
       await ctx.editMessageText(ctx.t("admin-ann-prompt"), { reply_markup: promptKeyboard(ctx) });
       return;
     }
@@ -122,7 +146,9 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
       const total = await deps.tenants.instanceQueries.countOwners();
       if (total === 0) {
         await deps.announcements.cancel(announcementId);
-        await ctx.editMessageText(ctx.t("admin-ann-no-recipients"));
+        await ctx.editMessageText(ctx.t("admin-ann-no-recipients"), {
+          reply_markup: homeBackKeyboard(ctx),
+        });
         return;
       }
       const hex = parsed.arg;
@@ -153,6 +179,7 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
             blocked: 0,
             failed: 0,
           }),
+          { reply_markup: homeBackKeyboard(ctx) },
         );
       } catch (error) {
         log.debug({ err: error, announcementId }, "announcement preview not edited");
@@ -162,15 +189,20 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
 
     if (parsed.action === "anncancel") {
       if (parsed.arg === EMPTY_HEX) {
-        await deps.redis.del(awaitKey(ctx.botRecord.id, ctx.from.id));
-        await ctx.editMessageText(ctx.t("common-cancelled"));
+        await deps.redis.del(announcementAwaitKey(ctx.botRecord.id, ctx.from.id));
+        await ctx.editMessageText(ctx.t("common-cancelled"), {
+          reply_markup: homeBackKeyboard(ctx),
+        });
+        log.debug({ screen: "announcement", origin: "prompt" }, "admin dialog cancelled");
         return;
       }
       const announcementId = hexToUuid(parsed.arg);
       const cancelled = await deps.announcements.cancel(announcementId);
       const announcement = await deps.announcements.get(announcementId);
       if (!cancelled || !announcement) {
-        await ctx.editMessageText(ctx.t("common-error-expired"));
+        await ctx.editMessageText(ctx.t("common-error-expired"), {
+          reply_markup: homeBackKeyboard(ctx),
+        });
         return;
       }
       await ctx.editMessageText(
@@ -178,6 +210,11 @@ export function createAnnouncementComposer(deps: AnnouncementComposerDeps): Comp
           sent: announcement.sent,
           total: announcement.total,
         }),
+        { reply_markup: homeBackKeyboard(ctx) },
+      );
+      log.debug(
+        { screen: "announcement", origin: announcement.status === "draft" ? "preview" : "sending" },
+        "admin dialog cancelled",
       );
     }
   });

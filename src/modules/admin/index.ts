@@ -22,7 +22,7 @@ import { systemClock, type Clock } from "../../shared/index.js";
 import type { ChannelsModule } from "../channels/index.js";
 import type { PostsModule } from "../posts/index.js";
 import type { TenantsModule } from "../tenants/index.js";
-import { createAnnouncementComposer } from "./handlers/announcement.js";
+import { announcementAwaitKey, createAnnouncementComposer } from "./handlers/announcement.js";
 import { createAdminMenuComposer } from "./handlers/admin-menu.js";
 import { createAnnouncementJob } from "./jobs/announcement-job.js";
 import { createMonitoringJobs } from "./jobs/monitoring-jobs.js";
@@ -73,6 +73,8 @@ export interface AdminModuleDeps {
 }
 
 export interface AdminModule {
+  /** Clears the one-message announcement input wait; true when it was active. */
+  clearAnnouncementWait(botId: string, userId: number): Promise<boolean>;
   readonly services: {
     readonly stats: ReturnType<typeof createAdminStatsService>;
     readonly bots: ReturnType<typeof createAdminBotsService>;
@@ -154,6 +156,14 @@ export function createAdminModule(deps: AdminModuleDeps): AdminModule {
 
   const composer = new Composer<BotContext>();
   composer.use(
+    createAnnouncementComposer({
+      tenants: deps.tenants,
+      announcements,
+      redis: deps.redis,
+      logger,
+    }),
+  );
+  composer.use(
     createAdminMenuComposer({
       tenants: deps.tenants,
       stats,
@@ -162,16 +172,11 @@ export function createAdminModule(deps: AdminModuleDeps): AdminModule {
       clock,
     }),
   );
-  composer.use(
-    createAnnouncementComposer({
-      tenants: deps.tenants,
-      announcements,
-      redis: deps.redis,
-      logger,
-    }),
-  );
 
   return {
+    async clearAnnouncementWait(botId, userId) {
+      return (await deps.redis.del(announcementAwaitKey(botId, userId))) > 0;
+    },
     services: { stats, bots, announcements, alerts, failures, heartbeatWatcher },
     composer,
     jobs: [job, ...monitoring.jobs],

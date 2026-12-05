@@ -78,6 +78,8 @@ function setup(kind: BotRecordView["kind"], failing?: MiddlewareFn<BotContext>) 
     tenants,
     publicComposers: [composerMarker(order, "public")],
     moduleComposers: [module],
+    resetWaitingStates: async () => false,
+    openMainMenu: async () => undefined,
   }).install(bot, record(kind));
   return { bot, order, calls, lines };
 }

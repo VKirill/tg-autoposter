@@ -6,7 +6,11 @@ import type { Database } from "../../infrastructure/db/index.js";
 import type { I18n } from "../../infrastructure/i18n/index.js";
 import type { Logger } from "../../infrastructure/logger/index.js";
 import type { JobRegistration, SchedulerRegistration } from "../../infrastructure/queue/index.js";
-import type { BotContext, MenuSection } from "../../infrastructure/telegram/index.js";
+import type {
+  BotContext,
+  MenuSection,
+  PendingInputStore,
+} from "../../infrastructure/telegram/index.js";
 import type { Clock } from "../../shared/index.js";
 import { createChannelsComposer, isTenantAdmin } from "./handlers/composer.js";
 import { createRightsCheckJob, rightsCheckScheduler } from "./jobs/rights-check-job.js";
@@ -88,6 +92,7 @@ export interface ChannelsApi {
 export interface ChannelsModuleDeps {
   readonly db: Database;
   readonly redis: Redis;
+  readonly pendingInput: PendingInputStore;
   readonly logger: Logger;
   readonly i18n: I18n;
   readonly config: { readonly defaultTimezone: string };
@@ -155,6 +160,7 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
     notifier,
     directory: deps.tenantDirectory,
     redis: deps.redis,
+    pendingInput: deps.pendingInput,
     i18n: deps.i18n,
     defaultTimezone: deps.config.defaultTimezone,
     openMainMenu: deps.openMainMenu,
@@ -172,14 +178,20 @@ export function createChannelsModule(deps: ChannelsModuleDeps): ChannelsModule {
     logger,
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
-  const visibleToTeam = (ctx: BotContext) => ctx.tenant !== undefined;
+  const visibleToChannels = (ctx: BotContext) => ctx.tenant !== undefined;
+  const visibleToTeam = async (ctx: BotContext) => {
+    const tenant = ctx.tenant;
+    if (!tenant) return false;
+    if (isTenantAdmin(ctx)) return true;
+    return (await team.listChannelsWithPermission(tenant, "manage_team")).length > 0;
+  };
   const menuSections: MenuSection[] = [
     {
       id: "channels",
       order: 20,
       labelKey: "channels-menu-label",
       callback: "ch|0|list.0",
-      visible: visibleToTeam,
+      visible: visibleToChannels,
     },
     {
       id: "team",

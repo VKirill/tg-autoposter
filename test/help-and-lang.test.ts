@@ -177,6 +177,13 @@ function lastMessage(fakeBot: FakeBot, user: User) {
   return messages(fakeBot, user).at(-1);
 }
 
+function lastEdit(fakeBot: FakeBot, user: User) {
+  return fake
+    .calls({ method: "editMessageText", botId: fakeBot.id })
+    .filter((call) => Number(call.params.chat_id) === user.id)
+    .at(-1);
+}
+
 function buttons(
   call: { readonly params: Readonly<Record<string, unknown>> } | undefined,
 ): Button[] {
@@ -244,6 +251,61 @@ describe("/help", () => {
 
     await bot.send(callbackQuery(OWNER, "help|0|0", { chatId: OWNER.id, messageId: 77 }));
     expect(lastMessage(fakeBot, OWNER)?.params.text).toBe(i18n.t("en", "tenants-help-text"));
+  });
+
+  it("shows the main-menu button to a tenant member and opens the menu with it", async () => {
+    const w = await world();
+    const { fakeBot, bot } = await connect(w, "help_nav_bot");
+
+    await bot.send(updateText(OWNER, "/help"));
+    expect(buttons(lastMessage(fakeBot, OWNER)).map((button) => button.callback_data)).toContain(
+      "mm|home",
+    );
+
+    await bot.send(callbackQuery(OWNER, "mm|home", { chatId: OWNER.id, messageId: 78 }));
+    expect(lastEdit(fakeBot, OWNER)?.params.text).toBe(
+      i18n.t("en", "tenants-menu-title", { username: "help_nav_bot" }),
+    );
+
+    await bot.send(updateText(STRANGER, "/help"));
+    expect(
+      buttons(lastMessage(fakeBot, STRANGER)).map((button) => button.callback_data),
+    ).not.toContain("mm|home");
+  });
+});
+
+describe("/lang navigation", () => {
+  it("shows the main-menu button to a tenant member and opens the menu with it", async () => {
+    const w = await world();
+    const { fakeBot, bot } = await connect(w, "lang_nav_bot");
+
+    await bot.send(updateText(OWNER, "/lang"));
+    expect(buttons(lastMessage(fakeBot, OWNER)).map((button) => button.callback_data)).toContain(
+      "mm|home",
+    );
+
+    await bot.send(callbackQuery(OWNER, "mm|home", { chatId: OWNER.id, messageId: 79 }));
+    expect(lastEdit(fakeBot, OWNER)?.params.text).toBe(
+      i18n.t("en", "tenants-menu-title", { username: "lang_nav_bot" }),
+    );
+
+    await bot.send(updateText(STRANGER, "/lang"));
+    expect(
+      buttons(lastMessage(fakeBot, STRANGER)).map((button) => button.callback_data),
+    ).not.toContain("mm|home");
+  });
+
+  it("edits the current message when language opens from the main-menu button", async () => {
+    const w = await world();
+    const { fakeBot, bot } = await connect(w, "lang_edit_bot");
+    await bot.send(updateText(OWNER, "/start"));
+    fake.clearCalls();
+
+    await bot.send(callbackQuery(OWNER, "tn|lang", { chatId: OWNER.id, messageId: 80 }));
+    const edit = lastEdit(fakeBot, OWNER);
+    expect(edit?.params.text).toBe(i18n.t("en", "tenants-lang-choose"));
+    expect(buttons(edit).map((button) => button.callback_data)).toContain("mm|home");
+    expect(messages(fakeBot, OWNER)).toHaveLength(0);
   });
 });
 

@@ -2,7 +2,7 @@ import type { Composer } from "grammy";
 import type { InlineKeyboardButton } from "grammy/types";
 import { DateTime } from "luxon";
 
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { backRow, mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { PostContentJson } from "../models/post-content-json.js";
 import type { NoteRow } from "../schema.js";
@@ -38,13 +38,18 @@ export function registerScheduleList(composer: Composer<BotContext>, deps: PostH
       return;
     }
     if (visible.length === 0) {
-      await showMenu(ctx, ctx.t("channels-list-empty"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("channels-list-empty"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
       return;
     }
     await showMenu(ctx, ctx.t("posts-menu-schedule"), {
-      inline_keyboard: visible.map((channel) => [
-        { text: channel.title, callback_data: planCb(channel.number, 0) },
-      ]),
+      inline_keyboard: [
+        ...visible.map((channel) => [
+          { text: channel.title, callback_data: planCb(channel.number, 0) },
+        ]),
+        mainMenuRow(ctx.t),
+      ],
     });
   }
 
@@ -56,7 +61,9 @@ export function registerScheduleList(composer: Composer<BotContext>, deps: PostH
   ): Promise<void> {
     const plan = await queries.listPlan(tenant, channelNo, page);
     if (!plan) {
-      await showMenu(ctx, ctx.t("channels-error-not-found"), { inline_keyboard: [] });
+      await showMenu(ctx, ctx.t("channels-error-not-found"), {
+        inline_keyboard: [mainMenuRow(ctx.t)],
+      });
       return;
     }
     const { channel } = plan;
@@ -99,6 +106,8 @@ export function registerScheduleList(composer: Composer<BotContext>, deps: PostH
         },
       ]);
     }
+    const visible = await channels.listChannelsWithPermission(tenant, "create");
+    keyboard.push(visible.length > 1 ? backRow(ctx.t, planCb(0, 0)) : mainMenuRow(ctx.t));
     await showMenu(ctx, lines.join("\n"), { inline_keyboard: keyboard });
   }
 
@@ -115,7 +124,11 @@ export function registerScheduleList(composer: Composer<BotContext>, deps: PostH
     }
     await ctx.answerCallbackQuery();
     const channelNo = Number(ctx.match[1]);
-    if (channelNo === 0) await renderChannels(ctx, tenant);
-    else await renderPlan(ctx, tenant, channelNo, Number(ctx.match[2]));
+    if (channelNo === 0) {
+      ctx.log.debug({ screen: "content-plan", origin: "channel-chooser" }, "posts back");
+      await renderChannels(ctx, tenant);
+    } else {
+      await renderPlan(ctx, tenant, channelNo, Number(ctx.match[2]));
+    }
   });
 }

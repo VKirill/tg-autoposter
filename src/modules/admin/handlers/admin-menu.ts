@@ -2,7 +2,7 @@ import { Composer } from "grammy";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
 import type { Logger } from "../../../infrastructure/logger/index.js";
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { mainMenuRow, type BotContext } from "../../../infrastructure/telegram/index.js";
 import { systemClock, type Clock } from "../../../shared/index.js";
 import { DomainError } from "../../../shared/index.js";
 import type { AdminBotRow, TenantsModule } from "../../tenants/index.js";
@@ -70,6 +70,7 @@ function homeKeyboard(ctx: BotContext): InlineKeyboardMarkup {
           callback_data: formatAdminCallback("annnew", 0),
         },
       ],
+      mainMenuRow(ctx.t),
     ],
   };
 }
@@ -305,6 +306,7 @@ export function createAdminMenuComposer(deps: AdminMenuComposerDeps): Composer<B
     try {
       switch (parsed.action) {
         case "home":
+          log.debug({ screen: "home", origin: "back" }, "admin back");
           await renderHome(ctx);
           return;
         case "stats":

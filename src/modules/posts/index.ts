@@ -116,7 +116,14 @@ export type {
 } from "./services/publish-hooks.js";
 export { ALBUM_FLUSH_JOB, type AlbumFlushJobData } from "./services/album-buffer.js";
 export { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
-export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js";
+export {
+  DELETE_PRESETS_MINUTES,
+  DELETE_WINDOW_MINUTES,
+  PIN_PRESETS_MINUTES,
+  formatPresetDurationKey,
+  type LifecycleOptions,
+  type LifecyclePlan,
+} from "./models/post-lifecycle.js";
 export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";
@@ -172,6 +179,8 @@ export interface PostsApi {
   readonly replaceContent: DraftService["replaceContent"];
   /** Enters the normal content-edit flow for the acting user (Task 33). */
   readonly startContentEdit: PostEditingApi["startContentEdit"];
+  /** Clears waiting edit/note capture modes of one user; true when anything was cleared. */
+  readonly clearCaptureInput: (botId: string, userId: number) => Promise<boolean>;
   /** Stores the selected long-post format in `post.options` (Task 33). */
   readonly setLongFormat: (
     tenant: TenantContext,
@@ -221,6 +230,8 @@ export interface PostsModuleDeps {
   readonly rateLimiter: BotRateLimiter;
   /** Pin/unpin/auto-delete hooks; defaults to the lifecycle service. */
   readonly followUps?: PostFollowUps;
+  /** Opens the tenant main menu; wired by the composition root. */
+  readonly openMainMenu?: (ctx: BotContext) => Promise<void>;
   readonly clock?: Clock;
 }
 
@@ -490,6 +501,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
     batch,
     redis: deps.redis,
     channels: deps.channels,
+    ...(deps.openMainMenu ? { openMainMenu: deps.openMainMenu } : {}),
     i18n: deps.i18n,
     clock,
     logger,
@@ -615,6 +627,7 @@ export function createPostsModule(deps: PostsModuleDeps): PostsModule {
       refreshPreview: editing.refreshPreview,
       replaceContent: drafts.replaceContent,
       startContentEdit: editing.startContentEdit,
+      clearCaptureInput: flow.clear,
       async setLongFormat(tenant, postId, format) {
         const post = await postRepository.findPostById(deps.db, tenant.tenantId, postId);
         if (!post) return err(postErrors.notFound());

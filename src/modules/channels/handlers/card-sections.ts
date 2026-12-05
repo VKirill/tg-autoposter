@@ -1,4 +1,4 @@
-import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import type { BotConversationContext } from "../../../infrastructure/telegram/index.js";
 
 /** An extra button on the channel card, added by another module (templates, audience, …). */
 export interface ChannelCardSection {
@@ -6,7 +6,7 @@ export interface ChannelCardSection {
   readonly order: number;
   readonly labelKey: string;
   callbackData(channelNo: number): string;
-  visible?(ctx: BotContext, channelId: string): Promise<boolean>;
+  visible?(ctx: BotConversationContext, channelId: string): Promise<boolean>;
 }
 
 export interface ChannelCardSections {

@@ -50,7 +50,7 @@ import {
 } from "./support/channel-fixtures.js";
 import { startFakeBotApi, type FakeBot, type FakeBotApi } from "./support/fake-bot-api.js";
 import { createTestDatabase, type TestDatabase } from "./support/test-database.js";
-import { myChatMember, tgUser } from "./support/updates.js";
+import { callbackQuery, myChatMember, tgUser } from "./support/updates.js";
 
 const ADMIN = tgUser({ id: 9_400_000_001, languageCode: "en" });
 const OWNER = tgUser({ id: 9_400_000_002, languageCode: "en", username: "owner" });
@@ -176,6 +176,7 @@ function buildChannels(clock?: ManualClock): ChannelsModule {
   return createChannelsModule({
     db,
     redis,
+    pendingInput: createPendingInputStore(redis),
     logger,
     i18n,
     config: { defaultTimezone: "UTC" },
@@ -452,6 +453,37 @@ describe("channel card", () => {
     expect((await channelRow(chatId)).timezone).toBe("Asia/Tokyo");
   });
 
+  it("answers a stale button during the time zone dialog and Cancel returns to the card", async () => {
+    const chatId = newChatId();
+    await connectTestChannel(env, bot, {
+      chatId,
+      kind: "channel",
+      title: "Zone",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+    const { number, timezone } = await channelRow(chatId);
+
+    await pressButton(env, bot, OWNER, `ch|${number}|tzm`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("channels-timezone-ask"));
+    expect(lastButtons(env, bot, OWNER)).toContain(`ch|${number}|tzx`);
+
+    const stale = callbackQuery(OWNER, `ch|${number}|card`, {
+      chatId: OWNER.id,
+      messageId: 1,
+    });
+    await deliver(env, bot, stale);
+    const staleAnswer = fake
+      .calls({ method: "answerCallbackQuery", botId: bot.id })
+      .find((call) => call.params.callback_query_id === stale.callback_query?.id);
+    expect(staleAnswer?.params.text).toBe(en("common-dialog-active"));
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("channels-timezone-ask"));
+
+    await pressButton(env, bot, OWNER, `ch|${number}|tzx`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toContain("<b>Zone</b>");
+    expect((await channelRow(chatId)).timezone).toBe(timezone);
+  });
+
   it("disconnects and reconnects a channel", async () => {
     const chatId = newChatId();
     await connectTestChannel(env, bot, {
@@ -496,6 +528,67 @@ describe("channel card", () => {
   });
 });
 
+describe("channels navigation", () => {
+  it("reaches the main menu from the channels list and the team chooser", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/channels");
+    expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+    await pressButton(env, bot, OWNER, "mm|home");
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("tenants-menu-title", { username: bot.username }),
+    );
+
+    await sendPrivateMessage(env, bot, OWNER, "/team");
+    expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+    await pressButton(env, bot, OWNER, "mm|home");
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(
+      en("tenants-menu-title", { username: bot.username }),
+    );
+  });
+
+  it("removes the add-channel reply keyboard on Cancel and reopens the channels list", async () => {
+    await sendPrivateMessage(env, bot, OWNER, "/addchannel");
+    const prompt = fake.calls({ method: "sendMessage", botId: bot.id }).at(-1);
+    const markup = prompt?.params.reply_markup as {
+      keyboard?: { text: string }[][];
+    };
+    expect(markup.keyboard?.flat().map((button) => button.text)).toContain(en("common-btn-cancel"));
+    const record = await botRepository.findByTelegramBotId(testDb.handle.db, bot.id);
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${OWNER.id}`)).toBe(1);
+
+    await sendPrivateMessage(env, bot, OWNER, en("common-btn-cancel"));
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${OWNER.id}`)).toBe(0);
+    const cancellation = fake
+      .calls({ method: "sendMessage", botId: bot.id })
+      .filter(
+        (call) =>
+          Number(call.params.chat_id) === OWNER.id && call.params.text === en("common-cancelled"),
+      )
+      .at(-1);
+    expect(cancellation?.params.reply_markup).toEqual({ remove_keyboard: true });
+    expect(botTexts(env, bot, OWNER).at(-1)).toBe(en("channels-list-empty"));
+    expect(lastButtons(env, bot, OWNER)).toContain("mm|home");
+  });
+
+  it("removes the add-channel reply keyboard on Cancel on the primary bot without triggering onboarding", async () => {
+    await sendPrivateMessage(env, primary, ADMIN, "/addchannel");
+    const record = await botRepository.findByTelegramBotId(testDb.handle.db, primary.id);
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${ADMIN.id}`)).toBe(1);
+
+    await sendPrivateMessage(env, primary, ADMIN, en("common-btn-cancel"));
+    expect(await redis.exists(`tg:await:${record?.id ?? ""}:${ADMIN.id}`)).toBe(0);
+    const cancellation = fake
+      .calls({ method: "sendMessage", botId: primary.id })
+      .filter(
+        (call) =>
+          Number(call.params.chat_id) === ADMIN.id && call.params.text === en("common-cancelled"),
+      )
+      .at(-1);
+    expect(cancellation?.params.reply_markup).toEqual({ remove_keyboard: true });
+    expect(botTexts(env, primary, ADMIN).at(-1)).toBe(en("channels-list-empty"));
+    expect(lastButtons(env, primary, ADMIN)).toContain("mm|home");
+  });
+});
+
 describe("team", () => {
   async function inviteLink(number: number, roleLetter: string): Promise<string> {
     await pressButton(env, bot, OWNER, `tm|${number}|inv.${roleLetter}`);
@@ -504,6 +597,83 @@ describe("team", () => {
     if (!link?.[1]) throw new Error(`no invite link in: ${text}`);
     return link[1];
   }
+
+  it("returns from a team opened on the channel card back to that card", async () => {
+    const chatId = newChatId();
+    await connectTestChannel(env, bot, {
+      chatId,
+      kind: "channel",
+      title: "Card",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+    const row = await channelRow(chatId);
+
+    await pressButton(env, bot, OWNER, `ch|${row.number}|card`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`tm|${row.number}|ch.c`);
+    await pressButton(env, bot, OWNER, `tm|${row.number}|ch.c`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toContain(en("team-title", { title: "Card" }));
+    expect(lastButtons(env, bot, OWNER)).toContain(`ch|${row.number}|card`);
+
+    await pressButton(env, bot, OWNER, `tm|${row.number}|inv.c`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`tm|${row.number}|inv.e.c`);
+    await pressButton(env, bot, OWNER, `tm|${row.number}|inv.e.c`);
+    expect(lastButtons(env, bot, OWNER)).toContain(`tm|${row.number}|ch.c`);
+
+    await pressButton(env, bot, OWNER, `tm|${row.number}|ch.c`);
+    await pressButton(env, bot, OWNER, `ch|${row.number}|card`);
+    expect(botTexts(env, bot, OWNER).at(-1)).toContain("<b>Card</b>");
+  });
+
+  it("sends a single-channel team member straight to the team with a main-menu exit", async () => {
+    const chatId = newChatId();
+    await connectTestChannel(env, bot, {
+      chatId,
+      kind: "channel",
+      title: "Solo",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+    const row = await channelRow(chatId);
+    const token = await inviteLink(row.number, "w");
+    await sendPrivateMessage(env, bot, MEMBER, `/start join_${token}`);
+    await pressButton(env, bot, OWNER, `tm|${row.number}|p.${MEMBER.id}.9`);
+    fake.clearCalls();
+
+    await sendPrivateMessage(env, bot, MEMBER, "/team");
+    expect(botTexts(env, bot, MEMBER).at(-1)).toContain(en("team-title", { title: "Solo" }));
+    expect(lastButtons(env, bot, MEMBER)).toContain("mm|home");
+    expect(lastButtons(env, bot, MEMBER)).not.toContain("tm|0|list");
+  });
+
+  it("hides Team from an author and shows a forbidden screen with a main-menu row", async () => {
+    const chatId = newChatId();
+    await connectTestChannel(env, bot, {
+      chatId,
+      kind: "channel",
+      title: "Rights",
+      rights: FULL_CHANNEL_RIGHTS,
+      from: OWNER,
+    });
+    const row = await channelRow(chatId);
+    const token = await inviteLink(row.number, "w");
+    await sendPrivateMessage(env, bot, MEMBER, `/start join_${token}`);
+    fake.clearCalls();
+
+    await sendPrivateMessage(env, bot, MEMBER, "/start");
+    expect(botTexts(env, bot, MEMBER).at(-1)).toBe(
+      en("tenants-menu-title", { username: bot.username }),
+    );
+    expect(lastButtons(env, bot, MEMBER)).not.toContain("tm|0|list");
+
+    await pressButton(env, bot, MEMBER, "tm|0|list");
+    expect(botTexts(env, bot, MEMBER).at(-1)).toBe(en("common-error-forbidden"));
+    expect(lastButtons(env, bot, MEMBER)).toContain("mm|home");
+
+    await pressButton(env, bot, MEMBER, `tm|${row.number}|ch`);
+    expect(botTexts(env, bot, MEMBER).at(-1)).toBe(en("common-error-forbidden"));
+    expect(lastButtons(env, bot, MEMBER)).toContain("mm|home");
+  });
 
   it("adds an invited user with the role, opens the menu, and refuses a second use", async () => {
     const chatId = newChatId();

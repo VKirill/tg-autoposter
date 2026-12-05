@@ -2,7 +2,12 @@ import type { Conversation } from "@grammyjs/conversations";
 import type { InlineKeyboardMarkup } from "grammy/types";
 
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
-import type { BotContext, BotConversationContext } from "../../../infrastructure/telegram/index.js";
+import {
+  backRow,
+  cancelRow,
+  type BotContext,
+  type BotConversationContext,
+} from "../../../infrastructure/telegram/index.js";
 import type { TenantContext, TenantRole } from "../../../shared/index.js";
 import type { ArchiveImportService } from "../services/archive-import-service.js";
 import { errorSnapshot } from "./conversation-errors.js";
@@ -39,9 +44,11 @@ function tools(i18n: I18n, arg: ArchiveConversationArg) {
 }
 
 function cancelKeyboard(t: Translate): InlineKeyboardMarkup {
-  return {
-    inline_keyboard: [[{ text: t("common-btn-cancel"), callback_data: ARCHIVE_CANCEL_CALLBACK }]],
-  };
+  return { inline_keyboard: [cancelRow(t, ARCHIVE_CANCEL_CALLBACK)] };
+}
+
+function backKeyboard(t: Translate): InlineKeyboardMarkup {
+  return { inline_keyboard: [backRow(t, "im|0|m")] };
 }
 
 /** Waits for one exported `result.json` document and hands it to the archive service. */
@@ -62,15 +69,18 @@ export function createArchiveConversation(deps: ArchiveConversationDeps) {
       const callback = input.callbackQuery?.data ?? "";
       if (callback === ARCHIVE_CANCEL_CALLBACK) {
         await input.answerCallbackQuery();
-        await input.reply(t("common-cancelled"));
+        input.log.debug(
+          { screen: "archive-upload", origin: "import-menu" },
+          "integrations dialog cancelled",
+        );
+        await input.reply(t("common-cancelled"), { reply_markup: backKeyboard(t) });
         return;
       }
       if (input.callbackQuery) {
-        await input.answerCallbackQuery({ text: t("common-error-expired") });
+        await input.answerCallbackQuery({ text: t("common-dialog-active") });
         continue;
       }
       if (input.message?.text === "/cancel") {
-        await input.reply(t("common-cancelled"));
         return;
       }
 

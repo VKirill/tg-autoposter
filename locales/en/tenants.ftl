@@ -24,6 +24,7 @@ tenants-cmd-broadcast = Broadcast
 tenants-cmd-updatebot = Update the bot token
 tenants-cmd-lang = Language / Язык
 tenants-cmd-help = Help
+tenants-cmd-cancel = Cancel current input
 tenants-cmd-admin = Admin
 
 tenants-onboarding-guide =
@@ -111,6 +112,7 @@ tenants-help-text =
     /updatebot — update the bot token
     /lang — language
     /help — help
+    /cancel — cancel current input
 tenants-help-admin-line = /admin — admin panel
 tenants-help-menu-button = ℹ️ Help
 tenants-help-button-support = 💬 Support

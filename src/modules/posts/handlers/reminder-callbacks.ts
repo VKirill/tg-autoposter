@@ -1,6 +1,7 @@
 import type { Composer } from "grammy";
 
 import type { BotContext } from "../../../infrastructure/telegram/index.js";
+import { encodeCallbackData } from "../../../shared/index.js";
 import type { LifecycleService } from "../services/lifecycle-service.js";
 import { alertError, showMenu } from "./post-menu.js";
 
@@ -23,7 +24,14 @@ export function registerReminderCallbacks(
       }
       await ctx.answerCallbackQuery();
       await showMenu(ctx, ctx.t("posts-lifecycle-marked-deleted", { postNo: postNumber }), {
-        inline_keyboard: [],
+        inline_keyboard: [
+          [
+            {
+              text: ctx.t("posts-lifecycle-open-post"),
+              callback_data: encodeCallbackData("p", postNumber, "card"),
+            },
+          ],
+        ],
       });
       return;
     }

@@ -4,6 +4,8 @@ import type { InlineKeyboardMarkup } from "grammy/types";
 import type { I18n, I18nParams } from "../../../infrastructure/i18n/index.js";
 import type { Logger } from "../../../infrastructure/logger/index.js";
 import {
+  answerStaleCallback,
+  cancelRow,
   describeTelegramError,
   type BotContext,
   type BotConversationContext,
@@ -47,11 +49,16 @@ function tools(i18n: I18n, arg: NotionConversationArg) {
   };
 }
 
+function cancelKeyboard(t: Translate): InlineKeyboardMarkup {
+  return { inline_keyboard: [cancelRow(t)] };
+}
+
 function pageKeyboard(t: Translate): InlineKeyboardMarkup {
   return {
     inline_keyboard: [
       [{ text: t("integrations-notion-replace-token"), callback_data: "im|0|nt" }],
       [{ text: t("integrations-notion-delete-token"), callback_data: "im|0|nd" }],
+      cancelRow(t),
     ],
   };
 }
@@ -65,10 +72,11 @@ async function captureToken(
 ): Promise<boolean> {
   const log = deps.logger.child({ conversation: NOTION_TOKEN_CONVERSATION });
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const answer = await conversation.waitFor("message:text");
+    const answer = await conversation.waitFor("message:text", {
+      otherwise: answerStaleCallback,
+    });
     const token = answer.message.text.trim();
     if (token === "/cancel") {
-      await answer.reply(t("common-cancelled"));
       return false;
     }
 
@@ -135,18 +143,19 @@ async function waitForPageAndImport(
       }
       if (data === "im|0|nt") {
         await answer.answerCallbackQuery();
-        await answer.reply(t("integrations-notion-instructions"));
+        await answer.reply(t("integrations-notion-instructions"), {
+          reply_markup: cancelKeyboard(t),
+        });
         if (!(await captureToken(conversation, deps, tenant, t))) return;
         await promptForPage((text, options) => answer.reply(text, options), t);
         continue;
       }
-      await answer.answerCallbackQuery({ text: t("common-error-expired") });
+      await answer.answerCallbackQuery({ text: t("common-dialog-active") });
       continue;
     }
 
     const input = answer.message?.text?.trim() ?? "";
     if (input === "/cancel") {
-      await answer.reply(t("common-cancelled"));
       return;
     }
     const error = await conversation.external(async () => {
@@ -181,7 +190,9 @@ export function createNotionTokenConversation(deps: NotionConversationDeps) {
     arg: NotionConversationArg,
   ): Promise<void> {
     const { t, tenant } = tools(deps.i18n, arg);
-    await ctx.reply(t("integrations-notion-instructions"));
+    await ctx.reply(t("integrations-notion-instructions"), {
+      reply_markup: cancelKeyboard(t),
+    });
     if (!(await captureToken(conversation, deps, tenant, t))) return;
     await promptForPage((text, options) => ctx.reply(text, options), t);
     await waitForPageAndImport(conversation, deps, tenant, t);

@@ -24,6 +24,7 @@ tenants-cmd-broadcast = Рассылка
 tenants-cmd-updatebot = Обновить токен бота
 tenants-cmd-lang = Язык / Language
 tenants-cmd-help = Помощь
+tenants-cmd-cancel = Отменить текущий ввод
 tenants-cmd-admin = Админка
 
 tenants-onboarding-guide =
@@ -111,6 +112,7 @@ tenants-help-text =
     /updatebot — обновить токен бота
     /lang — язык
     /help — помощь
+    /cancel — отменить текущий ввод
 tenants-help-admin-line = /admin — панель администратора
 tenants-help-menu-button = ℹ️ Помощь
 tenants-help-button-support = 💬 Поддержка

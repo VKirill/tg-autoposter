@@ -29,9 +29,22 @@ templates-reactions-invalid = Нужно от 1 до 8 разных эмодзи
 templates-reactions-choose = Выберите набор реакций или пришлите свой.
 templates-reactions-custom = ✏️ Свои эмодзи
 templates-defaults = ⚙️ Настройки по умолчанию
-templates-default-pin = Закреплять
-templates-default-unpin = Открепить через
-templates-default-delete = Удалить через
+templates-pin-none = Не закреплять
+templates-pin-forever = Закрепить навсегда
+templates-pin-forever-value = Закреплён навсегда
+templates-pin-for-value = Закрепить на { $duration }
+templates-pin-preset = на { $duration }
+templates-pin-screen = 📌 Закрепление поста
+
+    Если выбрать срок, бот закрепит пост при публикации и снимет закрепление автоматически.
+templates-delete-none = Не удалять
+templates-delete-after-value = Удалить через { $duration }
+templates-delete-after-reminder-value = Удалить через { $duration } (напоминание)
+templates-delete-screen = ⏳ Автоудаление поста
+
+    Выберите, через сколько времени удалить пост после публикации.
+
+    По правилам Telegram бот может удалить сообщение только в течение 48 часов. Если выбрать больший срок, бот пришлёт напоминание со ссылкой на пост для ручного удаления.
 templates-default-silent = Без звука
 templates-default-protect = Запрет пересылки
 templates-default-template = Применять шаблон
@@ -42,10 +55,6 @@ templates-saved = Сохранено.
 templates-forbidden = Нет права менять шаблоны этого канала.
 templates-preview-button = Это предпросмотр
 templates-back = ◀️ Назад
-templates-off = выкл
-templates-minutes = { $minutes } мин
-templates-hours = { $hours } ч
-templates-days = { $days } дн
 templates-invalid-signature = Подпись не подходит: проверьте длину.
 templates-invalid-buttons = Кнопки не подходят: проверьте формат.
 templates-invalid-reactions = Нужно от 1 до 8 разных эмодзи.

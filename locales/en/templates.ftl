@@ -29,9 +29,22 @@ templates-reactions-invalid = Use 1 to 8 different emoji.
 templates-reactions-choose = Choose a reaction set or send your own.
 templates-reactions-custom = ✏️ Own emoji
 templates-defaults = ⚙️ Default settings
-templates-default-pin = Pin
-templates-default-unpin = Unpin after
-templates-default-delete = Delete after
+templates-pin-none = Don't pin
+templates-pin-forever = Pin forever
+templates-pin-forever-value = Pinned forever
+templates-pin-for-value = Pin for { $duration }
+templates-pin-preset = for { $duration }
+templates-pin-screen = 📌 Pin post
+
+    If you choose a duration, the bot will pin the post on publish and unpin it automatically.
+templates-delete-none = Don't delete
+templates-delete-after-value = Delete after { $duration }
+templates-delete-after-reminder-value = Delete after { $duration } (reminder)
+templates-delete-screen = ⏳ Auto-delete post
+
+    Choose how long after publishing to delete the post.
+
+    By Telegram rules, a bot can only delete a message within 48 hours. For longer durations, the bot will send a reminder with a link to delete it manually.
 templates-default-silent = Silent
 templates-default-protect = Protected
 templates-default-template = Apply the template
@@ -42,10 +55,6 @@ templates-saved = Saved.
 templates-forbidden = You cannot change templates of this channel.
 templates-preview-button = This is a preview
 templates-back = ◀️ Back
-templates-off = off
-templates-minutes = { $minutes } min
-templates-hours = { $hours } h
-templates-days = { $days } d
 templates-invalid-signature = The signature does not fit: check its length.
 templates-invalid-buttons = The buttons do not fit: check the format.
 templates-invalid-reactions = Use 1 to 8 different emoji.

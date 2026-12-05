@@ -5,6 +5,12 @@ import type { Logger } from "../../../infrastructure/logger/index.js";
 import type { BotContext } from "../../../infrastructure/telegram/index.js";
 import { encodeCallbackData, type TenantContext } from "../../../shared/index.js";
 import type { ChannelsApi, ChannelView } from "../../channels/index.js";
+import {
+  DELETE_PRESETS_MINUTES,
+  DELETE_WINDOW_MINUTES,
+  PIN_PRESETS_MINUTES,
+  formatPresetDurationKey,
+} from "../../posts/index.js";
 
 import type { TemplateProfile } from "../models/template-values.js";
 import type {
@@ -19,9 +25,9 @@ import { REACTIONS_CONVERSATION } from "./conversations/reactions-input.js";
 import type { TemplateConversationArg } from "./conversations/shared.js";
 import { SIGNATURE_CONVERSATION } from "./conversations/signature-input.js";
 
-/** `tp|<channelNo>|<r|a>.<action>` and `td|<channelNo>|<r|a>.<field>.<value>`. */
+/** `tp|<channelNo>|<r|a>.<action>` and `td|<channelNo>|<r|a>.<action>`. */
 export const TEMPLATE_CALLBACK = /^tp\|(\d+)\|([ra])\.(.+)$/;
-export const DEFAULTS_CALLBACK = /^td\|(\d+)\|([ra])\.(pin|un|dl|sil|prt|tpl)\.(\d+)$/;
+export const DEFAULTS_CALLBACK = /^td\|(\d+)\|([ra])\.(.+)$/;
 
 export const REACTION_PRESETS: readonly (readonly string[])[] = [
   ["👍", "👎"],
@@ -29,9 +35,6 @@ export const REACTION_PRESETS: readonly (readonly string[])[] = [
   ["👍", "👎", "🤔"],
   ["🔥", "💯", "👏"],
 ];
-/** Same presets as the post settings menu (Task 25). */
-const UNPIN_PRESETS = [720, 1440, 2880, 4320, 10080] as const;
-const DELETE_PRESETS = [720, 1440, 2870, 4320, 10080] as const;
 
 export interface TemplateMenuDeps {
   readonly templates: TemplateService;
@@ -46,6 +49,8 @@ const tpCb = (channelNo: number, profile: TemplateProfile, action: string) =>
   encodeCallbackData("tp", channelNo, `${code(profile)}.${action}`);
 const tdCb = (channelNo: number, profile: TemplateProfile, field: string, value: number) =>
   encodeCallbackData("td", channelNo, `${code(profile)}.${field}.${value}`);
+const tdActionCb = (channelNo: number, profile: TemplateProfile, action: string) =>
+  encodeCallbackData("td", channelNo, `${code(profile)}.${action}`);
 
 /** Edits the menu message in place; a press without a message gets a new one. */
 async function showMenu(ctx: BotContext, text: string, reply_markup: InlineKeyboardMarkup) {
@@ -63,11 +68,17 @@ async function showMenu(ctx: BotContext, text: string, reply_markup: InlineKeybo
   await ctx.reply(text, { reply_markup });
 }
 
-function durationText(ctx: BotContext, minutes: number | null | undefined): string {
-  if (!minutes) return ctx.t("templates-off");
-  if (minutes % 1440 === 0) return ctx.t("templates-days", { days: minutes / 1440 });
-  if (minutes % 60 === 0) return ctx.t("templates-hours", { hours: minutes / 60 });
-  return ctx.t("templates-minutes", { minutes });
+function presetDurationLabel(ctx: BotContext, minutes: number): string {
+  const { key, value } = formatPresetDurationKey(minutes);
+  return ctx.t(key, { value });
+}
+
+function chunkRows<T>(items: readonly T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    rows.push(items.slice(i, i + size));
+  }
+  return rows;
 }
 
 function templateText(ctx: BotContext, channel: ChannelView, template: TemplateState): string {
@@ -156,6 +167,31 @@ function reactionsKeyboard(ctx: BotContext, channelNo: number, profile: Template
   return { inline_keyboard: rows };
 }
 
+function pinValueButtonText(ctx: BotContext, options: PostDefaultsState["options"]): string {
+  if (options.pin !== true) {
+    return `📌 ${ctx.t("templates-pin-none")}`;
+  }
+  if (!options.unpinAfterMinutes) {
+    return `📌 ${ctx.t("templates-pin-forever-value")}`;
+  }
+  return `📌 ${ctx.t("templates-pin-for-value", {
+    duration: presetDurationLabel(ctx, options.unpinAfterMinutes),
+  })}`;
+}
+
+function deleteValueButtonText(ctx: BotContext, options: PostDefaultsState["options"]): string {
+  if (!options.deleteAfterMinutes) {
+    return `⏳ ${ctx.t("templates-delete-none")}`;
+  }
+  const key =
+    options.deleteAfterMinutes <= DELETE_WINDOW_MINUTES
+      ? "templates-delete-after-value"
+      : "templates-delete-after-reminder-value";
+  return `⏳ ${ctx.t(key, {
+    duration: presetDurationLabel(ctx, options.deleteAfterMinutes),
+  })}`;
+}
+
 function defaultsView(
   ctx: BotContext,
   channel: ChannelView,
@@ -168,36 +204,75 @@ function defaultsView(
     text: `${on ? "✅" : "⬜"} ${ctx.t(label)}`,
     callback_data: tdCb(n, profile, field, on ? 0 : 1),
   });
-  const presets = (
-    field: string,
-    values: readonly number[],
-    current: number | null | undefined,
-  ) => [
-    ...values.map((minutes) => ({
-      text: `${current === minutes ? "• " : ""}${durationText(ctx, minutes)}`,
-      callback_data: tdCb(n, profile, field, minutes),
-    })),
-    { text: ctx.t("templates-off"), callback_data: tdCb(n, profile, field, 0) },
+  const rows: InlineKeyboardButton[][] = [
+    [{ text: pinValueButtonText(ctx, o), callback_data: tdActionCb(n, profile, "pm") }],
+    [{ text: deleteValueButtonText(ctx, o), callback_data: tdActionCb(n, profile, "dm") }],
+    [
+      toggle("templates-default-silent", o.silent === true, "sil"),
+      toggle("templates-default-protect", o.protect === true, "prt"),
+    ],
+    [toggle("templates-default-template", defaults.templateEnabled, "tpl")],
+    [{ text: ctx.t("templates-back"), callback_data: tpCb(n, profile, "v") }],
   ];
-  const rows: InlineKeyboardButton[][] = [[toggle("templates-default-pin", o.pin === true, "pin")]];
-  if (o.pin === true) {
-    const un = presets("un", UNPIN_PRESETS, o.unpinAfterMinutes);
-    rows.push(un.slice(0, 3), un.slice(3));
-  }
-  const dl = presets("dl", DELETE_PRESETS, o.deleteAfterMinutes);
-  rows.push(dl.slice(0, 3), dl.slice(3));
-  rows.push([
-    toggle("templates-default-silent", o.silent === true, "sil"),
-    toggle("templates-default-protect", o.protect === true, "prt"),
-  ]);
-  rows.push([toggle("templates-default-template", defaults.templateEnabled, "tpl")]);
-  rows.push([{ text: ctx.t("templates-back"), callback_data: tpCb(n, profile, "v") }]);
-  const text = [
-    `${ctx.t("templates-defaults")} — ${ctx.t(`templates-profile-${profile}`)}`,
-    `${ctx.t("templates-default-unpin")}: ${durationText(ctx, o.pin ? o.unpinAfterMinutes : null)}`,
-    `${ctx.t("templates-default-delete")}: ${durationText(ctx, o.deleteAfterMinutes)}`,
-  ].join("\n");
+  const text = `${ctx.t("templates-defaults")} — ${ctx.t(`templates-profile-${profile}`)}`;
   return { text, keyboard: { inline_keyboard: rows } };
+}
+
+function pinScreenView(
+  ctx: BotContext,
+  channel: ChannelView,
+  profile: TemplateProfile,
+  defaults: PostDefaultsState,
+): { text: string; keyboard: InlineKeyboardMarkup } {
+  const n = channel.number;
+  const pinned = defaults.options.pin === true;
+  const unpinAfter = defaults.options.unpinAfterMinutes;
+  const presetButtons: InlineKeyboardButton[] = PIN_PRESETS_MINUTES.map((minutes) => ({
+    text: `${pinned && unpinAfter === minutes ? "✅ " : ""}${ctx.t("templates-pin-preset", {
+      duration: presetDurationLabel(ctx, minutes),
+    })}`,
+    callback_data: tdActionCb(n, profile, `pn.${minutes}`),
+  }));
+  const rows: InlineKeyboardButton[][] = [
+    [
+      {
+        text: `${pinned && !unpinAfter ? "✅ " : ""}${ctx.t("templates-pin-forever")}`,
+        callback_data: tdActionCb(n, profile, "pf"),
+      },
+      {
+        text: `${!pinned ? "✅ " : ""}${ctx.t("templates-pin-none")}`,
+        callback_data: tdActionCb(n, profile, "p0"),
+      },
+    ],
+    ...chunkRows(presetButtons, 4),
+    [{ text: ctx.t("templates-back"), callback_data: tpCb(n, profile, "df") }],
+  ];
+  return { text: ctx.t("templates-pin-screen"), keyboard: { inline_keyboard: rows } };
+}
+
+function deleteScreenView(
+  ctx: BotContext,
+  channel: ChannelView,
+  profile: TemplateProfile,
+  defaults: PostDefaultsState,
+): { text: string; keyboard: InlineKeyboardMarkup } {
+  const n = channel.number;
+  const deleteAfter = defaults.options.deleteAfterMinutes;
+  const presetButtons: InlineKeyboardButton[] = DELETE_PRESETS_MINUTES.map((minutes) => ({
+    text: `${deleteAfter === minutes ? "✅ " : ""}${presetDurationLabel(ctx, minutes)}`,
+    callback_data: tdActionCb(n, profile, `dl.${minutes}`),
+  }));
+  const rows: InlineKeyboardButton[][] = [
+    ...chunkRows(presetButtons, 4),
+    [
+      {
+        text: `${!deleteAfter ? "✅ " : ""}${ctx.t("templates-delete-none")}`,
+        callback_data: tdActionCb(n, profile, "dl.0"),
+      },
+    ],
+    [{ text: ctx.t("templates-back"), callback_data: tpCb(n, profile, "df") }],
+  ];
+  return { text: ctx.t("templates-delete-screen"), keyboard: { inline_keyboard: rows } };
 }
 
 /** The template menu opened from the channel card. */
@@ -396,28 +471,104 @@ export function registerTemplateMenu(composer: Composer<BotContext>, deps: Templ
   });
 
   composer.callbackQuery(DEFAULTS_CALLBACK, async (ctx) => {
-    const [, no, letter, field, rawValue] = ctx.match as RegExpMatchArray;
+    const [, no, letter, rawAction] = ctx.match as RegExpMatchArray;
     const resolved = await resolve(ctx, Number(no));
     if (!resolved) return;
     const { tenant, channel } = resolved;
     const profile = profileOf(letter ?? "r");
-    const value = Number(rawValue);
-    const patch =
-      field === "pin"
-        ? { pin: value === 1 }
-        : field === "un"
-          ? { unpinAfterMinutes: value === 0 ? null : value }
-          : field === "dl"
-            ? { deleteAfterMinutes: value === 0 ? null : value }
+    const action = rawAction ?? "";
+
+    if (action === "pm" || action === "dm") {
+      await ctx.answerCallbackQuery();
+      const defaults = await templates.getDefaults(tenant, channel.id, profile);
+      const view =
+        action === "pm"
+          ? pinScreenView(ctx, channel, profile, defaults)
+          : deleteScreenView(ctx, channel, profile, defaults);
+      await showMenu(ctx, view.text, view.keyboard);
+      return;
+    }
+
+    type DefaultsPatch = Parameters<TemplateService["setDefaults"]>[3];
+    let patch: DefaultsPatch | null = null;
+    let lifecycle: { field: string; minutes: number | null } | null = null;
+
+    if (action === "pf") {
+      patch = { pin: true, unpinAfterMinutes: null };
+      lifecycle = { field: "pin", minutes: null };
+    } else if (action === "p0") {
+      patch = { pin: false, unpinAfterMinutes: null };
+      lifecycle = { field: "pin", minutes: 0 };
+    } else {
+      const pnMatch = /^pn\.(\d+)$/.exec(action);
+      const dlMatch = /^dl\.(\d+)$/.exec(action);
+      const unMatch = /^un\.(\d+)$/.exec(action);
+      const toggleMatch = /^(pin|sil|prt|tpl)\.([01])$/.exec(action);
+      if (pnMatch) {
+        const minutes = Number(pnMatch[1]);
+        if ((PIN_PRESETS_MINUTES as readonly number[]).includes(minutes)) {
+          patch = { pin: true, unpinAfterMinutes: minutes };
+          lifecycle = { field: "unpinAfterMinutes", minutes };
+        }
+      } else if (dlMatch) {
+        const minutes = Number(dlMatch[1]);
+        if (minutes === 0 || (DELETE_PRESETS_MINUTES as readonly number[]).includes(minutes)) {
+          patch = { deleteAfterMinutes: minutes === 0 ? null : minutes };
+          lifecycle = { field: "deleteAfterMinutes", minutes: minutes === 0 ? null : minutes };
+        }
+      } else if (unMatch) {
+        const minutes = Number(unMatch[1]);
+        if (minutes === 0 || (PIN_PRESETS_MINUTES as readonly number[]).includes(minutes)) {
+          patch =
+            minutes === 0 ? { unpinAfterMinutes: null } : { pin: true, unpinAfterMinutes: minutes };
+          lifecycle = { field: "unpinAfterMinutes", minutes: minutes === 0 ? null : minutes };
+        }
+      } else if (toggleMatch) {
+        const field = toggleMatch[1];
+        const value = Number(toggleMatch[2]) === 1;
+        patch =
+          field === "pin"
+            ? { pin: value }
             : field === "sil"
-              ? { silent: value === 1 }
+              ? { silent: value }
               : field === "prt"
-                ? { protect: value === 1 }
-                : { templateEnabled: value === 1 };
+                ? { protect: value }
+                : { templateEnabled: value };
+      }
+    }
+
+    if (!patch) {
+      log.warn(
+        {
+          tenantId: tenant.tenantId,
+          botId: tenant.botId,
+          channelNo: channel.number,
+          profile,
+          action,
+        },
+        "post default arg rejected",
+      );
+      await ctx.answerCallbackQuery({ text: ctx.t("common-error-expired") });
+      return;
+    }
+
     const result = await templates.setDefaults(tenant, channel.id, profile, patch);
     if (!result.ok) {
       await ctx.answerCallbackQuery({ text: ctx.t(result.error.messageKey), show_alert: true });
       return;
+    }
+    if (lifecycle) {
+      log.info(
+        {
+          tenantId: tenant.tenantId,
+          botId: tenant.botId,
+          channelNo: channel.number,
+          profile,
+          field: lifecycle.field,
+          minutes: lifecycle.minutes,
+        },
+        "post default lifecycle chosen",
+      );
     }
     await ctx.answerCallbackQuery({ text: ctx.t("templates-saved") });
     await renderDefaults(ctx, tenant, channel, profile);

@@ -38,6 +38,15 @@ export const RIGHTS_GROUP: ChatAdministratorRights = {
   can_pin_messages: true,
 };
 
+/**
+ * Rights the user must hold to add the bot with `bot` rights: the same rights
+ * plus adding admins. Telegram rejects a picker that sets bot rights without
+ * user rights (`USER_RIGHTS_MISSING`), and the user rights must be a superset.
+ */
+function userRightsFor(bot: ChatAdministratorRights): ChatAdministratorRights {
+  return { ...bot, can_promote_members: true };
+}
+
 export const REQUEST_ID_CHANNEL = 1;
 export const REQUEST_ID_GROUP = 2;
 
@@ -49,6 +58,7 @@ function requestChat(kind: "channel" | "group"): KeyboardButtonRequestChat {
         bot_is_member: true,
         request_title: true,
         request_username: true,
+        user_administrator_rights: userRightsFor(RIGHTS_CHANNEL),
         bot_administrator_rights: RIGHTS_CHANNEL,
       }
     : {
@@ -57,6 +67,7 @@ function requestChat(kind: "channel" | "group"): KeyboardButtonRequestChat {
         bot_is_member: true,
         request_title: true,
         request_username: true,
+        user_administrator_rights: userRightsFor(RIGHTS_GROUP),
         bot_administrator_rights: RIGHTS_GROUP,
       };
 }

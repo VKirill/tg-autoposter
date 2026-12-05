@@ -1,8 +1,9 @@
 name: CI
 
+# No `push` trigger: a branch with a pull request would run the same checks
+# twice, and main runs them inside deploy.yml and release.yml (workflow_call).
 on:
   pull_request:
-  push:
   workflow_call:
 
 permissions:

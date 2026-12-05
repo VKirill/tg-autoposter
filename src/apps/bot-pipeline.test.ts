@@ -163,6 +163,32 @@ describe("bot pipeline", () => {
     expect(error?.updateId).toBe(2);
   });
 
+  it("sends the generic text to the chat when the callback was answered before the failure", async () => {
+    const { bot, calls } = setup("token", async (ctx) => {
+      await ctx.answerCallbackQuery();
+      throw new Error("Bad Request: USER_RIGHTS_MISSING");
+    });
+    await bot.handleUpdate({
+      update_id: 4,
+      callback_query: {
+        id: "cbq-2",
+        from: USER,
+        chat_instance: "x",
+        data: "ch|0|addc",
+        message: {
+          message_id: 7,
+          date: 0,
+          chat: { id: USER.id, type: "private", first_name: "Ann" },
+          text: "menu",
+        },
+      },
+    } as Update);
+    expect(calls.map((call) => call.method)).toEqual(["answerCallbackQuery", "sendMessage"]);
+    expect(calls[1]?.payload).toEqual(
+      expect.objectContaining({ chat_id: USER.id, text: "en:common-error-generic" }),
+    );
+  });
+
   it("does not reply in a group", async () => {
     const { bot, calls } = setup("token", () => {
       throw new Error("boom");

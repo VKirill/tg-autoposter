@@ -116,7 +116,14 @@ export type {
 } from "./services/publish-hooks.js";
 export { ALBUM_FLUSH_JOB, type AlbumFlushJobData } from "./services/album-buffer.js";
 export { noopFollowUps, type PostFollowUps } from "./services/follow-ups.js";
-export type { LifecycleOptions, LifecyclePlan } from "./models/post-lifecycle.js";
+export {
+  DELETE_PRESETS_MINUTES,
+  DELETE_WINDOW_MINUTES,
+  PIN_PRESETS_MINUTES,
+  formatPresetDurationKey,
+  type LifecycleOptions,
+  type LifecyclePlan,
+} from "./models/post-lifecycle.js";
 export type { RepeatRule } from "./models/repeat-rule.js";
 export { PUBLISH_JOB, type PublishJobData } from "./services/schedule-service.js";
 export type { NoteRow, PostRow } from "./schema.js";

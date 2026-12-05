@@ -32,12 +32,31 @@ posts-error-wrong-status = Это действие недоступно для �
 posts-error-media-changed = Медиа поста изменились, повторите действие.
 posts-confirm-publish-now = Опубликовать /post{ $number } в «{ $channel }» сейчас?
 posts-publishing = 🚀 Публикую…
-posts-choose-date = Выберите день:
-posts-choose-time = Выберите время ({ $timezone }):
-posts-day-today = Сегодня
-posts-day-tomorrow = Завтра
-posts-btn-other-datetime = Другая дата
-posts-btn-other-time = Другое время
+posts-picker-day-empty = { $channel } · { $date } · нет постов
+posts-picker-day-busy =
+    { $count ->
+        [one] { $channel } · { $date } · { $count } пост: { $times }
+        [few] { $channel } · { $date } · { $count } поста: { $times }
+       *[other] { $channel } · { $date } · { $count } постов: { $times }
+    }
+posts-picker-hint = Выберите день и время ({ $timezone })
+posts-picker-chosen = Выбрано: { $when } ({ $relative })
+posts-picker-show-calendar = 🗓 Показать календарь
+posts-picker-hide-calendar = 🗓 Скрыть календарь
+posts-picker-choose-hour = ——— Выберите час ———
+posts-picker-choose-hour-btn = Выберите час ↘
+posts-picker-choose-minutes = Выберите минуты ↘
+posts-picker-hours-collapsed = Часы: { $hour } ↘
+posts-picker-minutes-collapsed = Минуты: { $minute } ↘
+posts-picker-minutes-divider = ——— Минуты: { $minute } ———
+posts-picker-manual = ⌨️ Ввести вручную
+posts-picker-apply = Применить время
+posts-picker-confirm =
+    Запланировать в «{ $channel }»
+    { $relative } ({ $when })?
+posts-picker-confirm-settings = Настройки поста:
+posts-picker-make-changes = Внести исправления
+posts-picker-confirm-yes = Да, запланировать
 posts-datetime-ask = Когда публикуем? Примеры: 26.11 11:00, завтра 9:00, через 2 часа, +30m. Часовой пояс канала: { $timezone }.
 posts-datetime-datetime_unrecognized = Не понял дату.
 posts-datetime-datetime_invalid = Такой даты нет.
@@ -139,12 +158,6 @@ notes-source-import = импорт
 ## Post lifecycle: settings, pin, unpin, delete, reminders
 posts-btn-settings = Настройки
 posts-settings-title = ⚙️ Настройки поста /post{ $postNo }
-posts-settings-pin-on = 📌 Закрепить: да
-posts-settings-pin-off = 📌 Закрепить: нет
-posts-settings-unpin-label = Открепить через:
-posts-settings-delete-label = Удалить через:
-posts-settings-off = Не надо
-posts-settings-custom = Другое…
 posts-settings-back = ← Назад
 posts-settings-saved = Сохранил настройки поста /post{ $postNo }.
 posts-duration-hours = { $value } ч
@@ -249,3 +262,20 @@ posts-render-warning-rich-buttons-dropped = В расширенном сообщ
 
 posts-publish-gate-timeout = ⚠️ Пост /post{ $postNo } не опубликован: подготовка медиа не завершилась за 10 минут
 posts-publish-content-invalid = ⚠️ Пост /post{ $postNo } не опубликован: после оформления текст превысил лимит Telegram
+
+posts-pin-none = Не закреплять
+posts-pin-forever = Закрепить навсегда
+posts-pin-forever-value = Закреплён навсегда
+posts-pin-for-value = Закрепить на { $duration }
+posts-pin-preset = на { $duration }
+posts-pin-screen = 📌 Закрепление поста
+
+    Если выбрать срок, бот закрепит пост при публикации и снимет закрепление автоматически.
+posts-delete-none = Не удалять
+posts-delete-after-value = Удалить через { $duration }
+posts-delete-after-reminder-value = Удалить через { $duration } (напоминание)
+posts-delete-screen = ⏳ Автоудаление поста
+
+    Выберите, через сколько времени удалить пост после публикации.
+
+    По правилам Telegram бот может удалить сообщение только в течение 48 часов. Если выбрать больший срок, бот пришлёт напоминание со ссылкой на пост для ручного удаления.

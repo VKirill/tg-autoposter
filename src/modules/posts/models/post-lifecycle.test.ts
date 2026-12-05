@@ -4,8 +4,12 @@ import { HOUR_MS, MINUTE_MS } from "../../../shared/index.js";
 import {
   DELETE_PRESETS_MINUTES,
   DELETE_WINDOW_MINUTES,
+  MAX_LIFECYCLE_MINUTES,
+  MIN_LIFECYCLE_MINUTES,
+  PIN_PRESETS_MINUTES,
   delayFor,
   formatDurationKey,
+  formatPresetDurationKey,
   parseDurationMinutes,
   planLifecycle,
   type LifecycleOptions,
@@ -125,9 +129,32 @@ describe("delayFor", () => {
 });
 
 describe("presets", () => {
+  it("defines 16 presets for both pin and delete within lifecycle bounds", () => {
+    expect(PIN_PRESETS_MINUTES).toHaveLength(16);
+    expect(DELETE_PRESETS_MINUTES).toHaveLength(16);
+    for (const minutes of [...PIN_PRESETS_MINUTES, ...DELETE_PRESETS_MINUTES]) {
+      expect(minutes).toBeGreaterThanOrEqual(MIN_LIFECYCLE_MINUTES);
+      expect(minutes).toBeLessThanOrEqual(MAX_LIFECYCLE_MINUTES);
+    }
+  });
+
   it("keeps the delete preset inside the bot window", () => {
-    expect(DELETE_PRESETS_MINUTES).toContain(2870);
+    expect(DELETE_PRESETS_MINUTES).toContain(DELETE_WINDOW_MINUTES);
     expect(DELETE_PRESETS_MINUTES).not.toContain(2880);
+    expect(PIN_PRESETS_MINUTES).toContain(2880);
+  });
+
+  it("plans a real delete for 48 h and a reminder for 72 h, 4 d, 5 d, 10 d", () => {
+    expect(plan({ deleteAfterMinutes: DELETE_WINDOW_MINUTES })).toEqual({
+      deleteAt: plus(DELETE_WINDOW_MINUTES),
+      warnings: [],
+    });
+    for (const minutes of [4320, 5760, 7200, 14400]) {
+      expect(plan({ deleteAfterMinutes: minutes })).toEqual({
+        deleteReminderAt: plus(minutes),
+        warnings: ["delete_after_48h_reminder"],
+      });
+    }
   });
 });
 
@@ -161,5 +188,22 @@ describe("formatDurationKey", () => {
     [2870, "posts-duration-minutes", 2870],
   ] as const)("formats %i minutes", (minutes, key, value) => {
     expect(formatDurationKey(minutes)).toEqual({ key, value });
+  });
+});
+
+describe("formatPresetDurationKey", () => {
+  it.each([
+    [60, "posts-duration-hours", 1],
+    [1440, "posts-duration-hours", 24],
+    [2160, "posts-duration-hours", 36],
+    [2870, "posts-duration-hours", 48],
+    [2880, "posts-duration-hours", 48],
+    [4320, "posts-duration-hours", 72],
+    [5760, "posts-duration-days", 4],
+    [7200, "posts-duration-days", 5],
+    [14400, "posts-duration-days", 10],
+    [90, "posts-duration-minutes", 90],
+  ] as const)("formats preset %i minutes", (minutes, key, value) => {
+    expect(formatPresetDurationKey(minutes)).toEqual({ key, value });
   });
 });

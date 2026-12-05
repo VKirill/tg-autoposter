@@ -18,6 +18,7 @@ import {
   type Translate as ContributionTranslate,
 } from "../services/publish-hooks.js";
 import { formatWhen } from "./format.js";
+import { lifecycleButtons } from "./lifecycle-labels.js";
 import { ruleText } from "./repeat-menu.js";
 import {
   alertError,
@@ -76,10 +77,11 @@ function cardKeyboard(ctx: BotConversationContext, card: PostCard): InlineKeyboa
     case "draft":
     case "failed":
     case "cancelled":
-      rows.push(...buildDraftKeyboard(ctx.t, post, channel).inline_keyboard);
+      rows.push(...buildDraftKeyboard(ctx.t, post, channel, "card").inline_keyboard);
       break;
     case "scheduled":
       rows.push(
+        lifecycleButtons(ctx.t, n, post.options, "card"),
         [
           { text: `🗓 ${ctx.t("posts-btn-reschedule")}`, callback_data: postCb(n, "sch.c") },
           { text: `🚀 ${ctx.t("posts-btn-publish-now")}`, callback_data: postCb(n, "now.c") },
@@ -98,7 +100,7 @@ function cardKeyboard(ctx: BotConversationContext, card: PostCard): InlineKeyboa
       const first = post.messageIds[0];
       const link = channel && first !== undefined ? messageLink(channel, first) : null;
       if (link) row.push({ text: ctx.t("posts-btn-open"), url: link });
-      rows.push(row, [settingsButton(ctx.t, n)]);
+      rows.push(lifecycleButtons(ctx.t, n, post.options, "card"), row, [settingsButton(ctx.t, n)]);
       break;
     }
     case "unknown":

@@ -22,11 +22,13 @@ export const DURATION_CONVERSATION = "posts-duration-input";
 const MAX_ATTEMPTS = 3;
 
 export type DurationField = "unpinAfterMinutes" | "deleteAfterMinutes";
+export type LifecycleOrigin = "menu" | "card" | "settings";
 
 export interface DurationConversationArg {
   readonly postId: string;
   readonly postNumber: number;
   readonly field: DurationField;
+  readonly origin?: LifecycleOrigin;
   readonly locale: string;
   readonly tenantId: string;
   readonly botId: string;
@@ -38,11 +40,12 @@ export interface DurationConversationDeps {
   readonly i18n: I18n;
   readonly lifecycle: LifecycleService;
   readonly logger: Logger;
-  /** Redraws the settings screen the duration dialog came from. */
+  /** Redraws the screen the duration dialog came from. */
   renderOrigin?(
     ctx: BotConversationContext,
     tenant: TenantContext,
     postNumber: number,
+    origin: LifecycleOrigin,
   ): Promise<void>;
 }
 
@@ -62,9 +65,16 @@ export function createDurationConversation(deps: DurationConversationDeps) {
       actorTelegramId: arg.actorTelegramId,
       role: arg.role,
     };
+    const origin: LifecycleOrigin = arg.origin ?? "settings";
     const cancelData = encodeCallbackData("po", arg.postNumber, "drx");
+    const backTarget =
+      origin === "menu"
+        ? encodeCallbackData("p", arg.postNumber, "menu")
+        : origin === "card"
+          ? encodeCallbackData("p", arg.postNumber, "card")
+          : encodeCallbackData("po", arg.postNumber, "menu");
     const backKeyboard = {
-      inline_keyboard: [backRow(t, encodeCallbackData("po", arg.postNumber, "menu"))],
+      inline_keyboard: [backRow(t, backTarget)],
     };
     const isDialogInput = (input: BotConversationContext): boolean =>
       input.message?.text !== undefined || input.callbackQuery?.data === cancelData;
@@ -82,7 +92,7 @@ export function createDurationConversation(deps: DurationConversationDeps) {
           { screen: "duration-input", origin: `post-settings:${arg.postNumber}` },
           "posts dialog cancelled",
         );
-        if (deps.renderOrigin) await deps.renderOrigin(answer, tenant, arg.postNumber);
+        if (deps.renderOrigin) await deps.renderOrigin(answer, tenant, arg.postNumber, origin);
         else await answer.reply(t("common-cancelled"), { reply_markup: backKeyboard });
         return;
       }
@@ -100,31 +110,45 @@ export function createDurationConversation(deps: DurationConversationDeps) {
         continue;
       }
       // Replays store this value, so return plain text only.
-      const reply = await conversation.external(async () => {
-        const result = await deps.lifecycle.updateLifecycleOptions(tenant, arg.postId, {
-          [arg.field]: minutes,
-        });
+      const outcome = await conversation.external(async () => {
+        const patch =
+          arg.field === "unpinAfterMinutes"
+            ? { pin: true, unpinAfterMinutes: minutes }
+            : { deleteAfterMinutes: minutes };
+        const result = await deps.lifecycle.updateLifecycleOptions(tenant, arg.postId, patch);
         if (result.ok) {
           const warnings = result.value.warnings.map((w) =>
             t(`posts-lifecycle-warning-${w.replaceAll("_", "-")}`),
           );
-          return [t("posts-settings-saved", { postNo: arg.postNumber }), ...warnings].join("\n");
+          return {
+            ok: true,
+            text: [t("posts-settings-saved", { postNo: arg.postNumber }), ...warnings].join("\n"),
+          };
         }
         if (Array.isArray(result.error)) {
-          return result.error
-            .map((issue) =>
-              issue.code === "lifecycle_minutes_out_of_range"
-                ? t("posts-lifecycle-issue-lifecycle-minutes-out-of-range", {
-                    min: issue.min,
-                    max: issue.max,
-                  })
-                : t("posts-lifecycle-issue-unpin-requires-pin"),
-            )
-            .join("\n");
+          return {
+            ok: false,
+            text: result.error
+              .map((issue) =>
+                issue.code === "lifecycle_minutes_out_of_range"
+                  ? t("posts-lifecycle-issue-lifecycle-minutes-out-of-range", {
+                      min: issue.min,
+                      max: issue.max,
+                    })
+                  : t("posts-lifecycle-issue-unpin-requires-pin"),
+              )
+              .join("\n"),
+          };
         }
-        return t(result.error.messageKey, errorParams(result.error));
+        return { ok: false, text: t(result.error.messageKey, errorParams(result.error)) };
       });
-      await answer.reply(reply, { reply_markup: backKeyboard });
+      await answer.reply(
+        outcome.text,
+        outcome.ok && deps.renderOrigin ? {} : { reply_markup: backKeyboard },
+      );
+      if (outcome.ok && deps.renderOrigin) {
+        await deps.renderOrigin(answer, tenant, arg.postNumber, origin);
+      }
       return;
     }
   };

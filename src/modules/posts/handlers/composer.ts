@@ -40,7 +40,7 @@ import { registerPostCard } from "./post-card.js";
 import { registerPostMenu } from "./post-menu.js";
 import {
   registerPostSettingsMenu,
-  renderPostSettingsMenu,
+  renderLifecycleOrigin,
   type SettingsRows,
 } from "./post-settings-menu.js";
 import { registerReminderCallbacks } from "./reminder-callbacks.js";
@@ -127,8 +127,8 @@ export function createPostsComposer(deps: PostHandlerDeps): Composer<BotContext>
         i18n: deps.i18n,
         lifecycle: deps.lifecycle,
         logger: deps.logger,
-        renderOrigin: (ctx, tenant, postNumber) =>
-          renderPostSettingsMenu(ctx, settingsDeps, tenant, postNumber),
+        renderOrigin: (ctx, tenant, postNumber, origin) =>
+          renderLifecycleOrigin(ctx, settingsDeps, tenant, postNumber, origin),
       }),
       DURATION_CONVERSATION,
     ),

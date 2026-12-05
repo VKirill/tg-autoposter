@@ -17,7 +17,7 @@ import type { PostQueryService } from "../services/post-query-service.js";
 import type { BatchShiftConversationArg } from "./conversations/batch-shift-input.js";
 import { BATCH_SHIFT_CONVERSATION } from "./conversations/batch-shift-input.js";
 import { showMenu } from "./post-menu.js";
-import { durationLabel } from "./post-settings-menu.js";
+import { durationLabel } from "./lifecycle-labels.js";
 
 export const BATCH_PAGE_CALLBACK = /^bm\|(\d+)\|(\d+)$/;
 export const BATCH_TOGGLE_CALLBACK = /^bt\|(\d+)\|(\d+)$/;

@@ -9,11 +9,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createI18n, LOCALES_DIR, type I18n } from "../src/infrastructure/i18n/index.js";
 import { createLogger, type Logger } from "../src/infrastructure/logger/index.js";
 import { scheduleJob } from "../src/infrastructure/queue/index.js";
-import { channelTopics } from "../src/modules/channels/schema.js";
+import { channelMembers, channelTopics } from "../src/modules/channels/schema.js";
 import type { PostOptions } from "../src/modules/posts/models/post-options.js";
 import { posts, type PostRow } from "../src/modules/posts/schema.js";
 import { createManualClock, HOUR_MS, MINUTE_MS, type ManualClock } from "../src/shared/index.js";
-import { botTexts, lastButtons, pressButton, setBotMember } from "./support/channel-fixtures.js";
+import {
+  botTexts,
+  lastButtons,
+  pressButton,
+  sendPrivateMessage,
+  setBotMember,
+} from "./support/channel-fixtures.js";
 import {
   createPostingFixture,
   eventsOf,
@@ -400,5 +406,187 @@ describe("batch editing", () => {
       en("posts-batch-result", { changed: 3, skipped: 0 }),
     );
     for (const draft of drafts) expect(await eventsOf(db(), draft.id)).toContain("batch_shift");
+  });
+});
+
+describe("pin and delete buttons", () => {
+  beforeEach(() => setup());
+
+  function lastButtonText(user: User, callbackData: string): string | undefined {
+    const calls = fx.fake
+      .calls({ botId: fx.bot.id })
+      .filter(
+        (c) =>
+          (c.method === "sendMessage" ||
+            c.method === "editMessageText" ||
+            c.method === "editMessageReplyMarkup") &&
+          Number(c.params.chat_id) === user.id &&
+          c.params.reply_markup,
+      );
+    const last = calls.at(-1);
+    const markup = last?.params.reply_markup as
+      { inline_keyboard?: { text: string; callback_data?: string }[][] } | undefined;
+    for (const row of markup?.inline_keyboard ?? []) {
+      for (const btn of row) {
+        if (btn.callback_data === callbackData) return btn.text;
+      }
+    }
+    return undefined;
+  }
+
+  function lastCallbackAnswerText(): string {
+    const calls = fx.fake.calls({ botId: fx.bot.id, method: "answerCallbackQuery" });
+    return String(calls.at(-1)?.params.text ?? "");
+  }
+
+  it("1. draft menu pm.m -> pn.120.m, pf.m, p0.m", async () => {
+    const post = await draftWith({});
+    const n = post.number;
+    const menuButtons = lastButtons(fx.env, fx.bot, OWNER);
+    expect(menuButtons).toContain(`po|${n}|pm.m`);
+    expect(menuButtons).toContain(`po|${n}|dm.m`);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|pm.m`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(en("posts-pin-screen"));
+    const pinButtons = lastButtons(fx.env, fx.bot, OWNER);
+    expect(pinButtons.filter((b) => b.startsWith(`po|${n}|pn.`))).toHaveLength(16);
+    expect(pinButtons).toContain(`po|${n}|pf.m`);
+    expect(pinButtons).toContain(`po|${n}|p0.m`);
+    expect(pinButtons).toContain(`po|${n}|un.c.m`);
+    expect(pinButtons).toContain(`p|${n}|menu`);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|pn.120.m`);
+    let row = await postById(db(), post.id);
+    expect(row.options.pin).toBe(true);
+    expect(row.options.unpinAfterMinutes).toBe(120);
+    expect(lastButtonText(OWNER, `po|${n}|pm.m`)).toBe("📌 Pin for 2 h");
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|pm.m`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|pf.m`);
+    row = await postById(db(), post.id);
+    expect(row.options.pin).toBe(true);
+    expect(row.options.unpinAfterMinutes).toBeNull();
+    expect(lastButtonText(OWNER, `po|${n}|pm.m`)).toBe("📌 Pinned forever");
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|pm.m`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${n}|p0.m`);
+    row = await postById(db(), post.id);
+    expect(row.options.pin).toBe(false);
+    expect(row.options.unpinAfterMinutes).toBeNull();
+    expect(lastButtonText(OWNER, `po|${n}|pm.m`)).toBe("📌 Don't pin");
+  });
+
+  it("2. published post card pm.c -> pn.180.c reschedules unpin job from publishedAt", async () => {
+    const post = await publish(await draftWith({ pin: true, unpinAfterMinutes: 60 }));
+    clock.advance(10 * MINUTE_MS);
+
+    await sendPrivateMessage(fx.env, fx.bot, OWNER, `/post${post.number}`);
+    const cardButtons = lastButtons(fx.env, fx.bot, OWNER);
+    expect(cardButtons).toContain(`po|${post.number}|pm.c`);
+    expect(cardButtons).toContain(`po|${post.number}|dm.c`);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|pm.c`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|pn.180.c`);
+
+    const job = (await lifecycle().getJob(`unpin-${post.id}`)) as Job | undefined;
+    expect(job).toBeDefined();
+    expect(job?.opts.delay).toBe(180 * MINUTE_MS - 10 * MINUTE_MS);
+    expect(lastButtonText(OWNER, `po|${post.number}|pm.c`)).toBe("📌 Pin for 3 h");
+  });
+
+  it("3. delete screen dm: 48 h stores 2870 (real delete), 72 h shows reminder warning and plans delete-reminder", async () => {
+    const post1 = await draftWith({});
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post1.number}|dm.m`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(en("posts-delete-screen"));
+    const delButtons = lastButtons(fx.env, fx.bot, OWNER);
+    expect(delButtons.filter((b) => b.startsWith(`po|${post1.number}|dl.`))).toHaveLength(18); // 16 presets + dl.0.m + dl.c.m
+    expect(delButtons).toContain(`po|${post1.number}|dl.2870.m`);
+    expect(delButtons).toContain(`po|${post1.number}|dl.4320.m`);
+    expect(delButtons).toContain(`po|${post1.number}|dl.0.m`);
+    expect(delButtons).toContain(`po|${post1.number}|dl.c.m`);
+    expect(delButtons).toContain(`p|${post1.number}|menu`);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post1.number}|dl.2870.m`);
+    const row1 = await postById(db(), post1.id);
+    expect(row1.options.deleteAfterMinutes).toBe(2870);
+    expect(lastButtonText(OWNER, `po|${post1.number}|dm.m`)).toBe("⏳ Delete after 48 h");
+    await publish(row1);
+    expect(await lifecycle().getJob(`delete-${post1.id}`)).toBeDefined();
+    expect(await lifecycle().getJob(`delete-reminder-${post1.id}`)).toBeUndefined();
+
+    const post2 = await draftWith({});
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post2.number}|dm.m`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post2.number}|dl.4320.m`);
+    expect(lastCallbackAnswerText()).toContain(
+      en("posts-lifecycle-warning-delete-after-48h-reminder"),
+    );
+    expect(lastButtonText(OWNER, `po|${post2.number}|dm.m`)).toBe(
+      "⏳ Delete after 72 h (reminder)",
+    );
+    await publish(await postById(db(), post2.id));
+    expect(await lifecycle().getJob(`delete-reminder-${post2.id}`)).toBeDefined();
+    expect(await lifecycle().getJob(`delete-${post2.id}`)).toBeUndefined();
+  });
+
+  it("4. manual unpin input 36 with pin off turns pin ON and returns to origin", async () => {
+    const post = await draftWith({ pin: false });
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|pm.m`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|un.c.m`);
+    await send(fx.env, fx.bot, textUpdate(OWNER, "36"));
+
+    const row = await postById(db(), post.id);
+    expect(row.options.pin).toBe(true);
+    expect(row.options.unpinAfterMinutes).toBe(2160);
+    expect(lastButtonText(OWNER, `po|${post.number}|pm.m`)).toBe("📌 Pin for 36 h");
+  });
+
+  it("5. back button from each screen returns to its origin", async () => {
+    const draft = await draftWith({});
+    await pressButton(fx.env, fx.bot, OWNER, `po|${draft.number}|pm.m`);
+    await pressButton(fx.env, fx.bot, OWNER, `p|${draft.number}|menu`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(
+      en("posts-draft-menu", { number: draft.number, channel: fx.channel.title }),
+    );
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${draft.number}|menu`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${draft.number}|pm`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${draft.number}|menu`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(
+      en("posts-settings-title", { postNo: draft.number }),
+    );
+
+    const published = await publish(draft);
+    await sendPrivateMessage(fx.env, fx.bot, OWNER, `/post${published.number}`);
+    await pressButton(fx.env, fx.bot, OWNER, `po|${published.number}|dm.c`);
+    await pressButton(fx.env, fx.bot, OWNER, `p|${published.number}|card`);
+    expect(botTexts(fx.env, fx.bot, OWNER).at(-1) ?? "").toContain(`/post${published.number} · `);
+  });
+
+  it("6. legacy po|N|un.720 works, invalid preset rejected, author without schedule gets forbidden", async () => {
+    const post = await draftWith({ pin: true });
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|un.720`);
+    expect((await postById(db(), post.id)).options.unpinAfterMinutes).toBe(720);
+
+    await pressButton(fx.env, fx.bot, OWNER, `po|${post.number}|pn.999`);
+    expect(lastCallbackAnswerText()).toBe(en("common-error-expired"));
+    expect((await postById(db(), post.id)).options.unpinAfterMinutes).toBe(720);
+
+    const AUTHOR = tgUser({ id: 9_600_000_003, languageCode: "en", username: "author" });
+    await pressButton(fx.env, fx.bot, OWNER, `tm|${fx.channel.number}|inv.w`);
+    const inviteLink = botTexts(fx.env, fx.bot, OWNER)
+      .at(-1)
+      ?.match(/t\.me\/[^\s]+start=([^\s]+)/)?.[1];
+    expect(inviteLink).toBeDefined();
+    await sendPrivateMessage(fx.env, fx.bot, AUTHOR, `/start ${inviteLink}`);
+
+    await db()
+      .update(channelMembers)
+      .set({ permissions: { schedule: false } })
+      .where(and(eq(channelMembers.channelId, fx.channel.id)));
+
+    const authorPost = await draftWith({ pin: false }, AUTHOR);
+    await pressButton(fx.env, fx.bot, AUTHOR, `po|${authorPost.number}|pn.120.m`);
+    expect(lastCallbackAnswerText()).toBe(en("posts-error-forbidden"));
+    expect((await postById(db(), authorPost.id)).options.pin).toBe(false);
   });
 });

@@ -32,12 +32,30 @@ posts-error-wrong-status = This action isn't available in the post's current sta
 posts-error-media-changed = The post media changed; try the action again.
 posts-confirm-publish-now = Publish /post{ $number } to "{ $channel }" now?
 posts-publishing = 🚀 Publishing…
-posts-choose-date = Choose a day:
-posts-choose-time = Choose a time ({ $timezone }):
-posts-day-today = Today
-posts-day-tomorrow = Tomorrow
-posts-btn-other-datetime = Other date
-posts-btn-other-time = Other time
+posts-picker-day-empty = { $channel } · { $date } · no posts scheduled
+posts-picker-day-busy =
+    { $count ->
+        [one] { $channel } · { $date } · { $count } post: { $times }
+       *[other] { $channel } · { $date } · { $count } posts: { $times }
+    }
+posts-picker-hint = Choose a day and time ({ $timezone })
+posts-picker-chosen = Selected: { $when } ({ $relative })
+posts-picker-show-calendar = 🗓 Show calendar
+posts-picker-hide-calendar = 🗓 Hide calendar
+posts-picker-choose-hour = ——— Choose hour ———
+posts-picker-choose-hour-btn = Choose hour ↘
+posts-picker-choose-minutes = Choose minutes ↘
+posts-picker-hours-collapsed = Hours: { $hour } ↘
+posts-picker-minutes-collapsed = Minutes: { $minute } ↘
+posts-picker-minutes-divider = ——— Minutes: { $minute } ———
+posts-picker-manual = ⌨️ Enter manually
+posts-picker-apply = Apply time
+posts-picker-confirm =
+    Schedule to "{ $channel }"
+    { $relative } ({ $when })?
+posts-picker-confirm-settings = Post settings:
+posts-picker-make-changes = Make changes
+posts-picker-confirm-yes = Yes, schedule
 posts-datetime-ask = When should it go out? Examples: 26.11 11:00, tomorrow 9:00, in 2 hours, +30m. Channel time zone: { $timezone }.
 posts-datetime-datetime_unrecognized = I couldn't read that date.
 posts-datetime-datetime_invalid = That date doesn't exist.
@@ -139,12 +157,6 @@ notes-source-import = import
 ## Post lifecycle: settings, pin, unpin, delete, reminders
 posts-btn-settings = Settings
 posts-settings-title = ⚙️ Settings of post /post{ $postNo }
-posts-settings-pin-on = 📌 Pin: on
-posts-settings-pin-off = 📌 Pin: off
-posts-settings-unpin-label = Unpin after:
-posts-settings-delete-label = Delete after:
-posts-settings-off = Never
-posts-settings-custom = Custom…
 posts-settings-back = ← Back
 posts-settings-saved = Settings of post /post{ $postNo } saved.
 posts-duration-hours = { $value } h
@@ -249,3 +261,20 @@ posts-render-warning-rich-buttons-dropped = Rich messages cannot carry buttons; 
 
 posts-publish-gate-timeout = ⚠️ Post /post{ $postNo } was not published: media preparation did not finish within 10 minutes
 posts-publish-content-invalid = ⚠️ Post /post{ $postNo } was not published: after formatting the text exceeds Telegram's limit
+
+posts-pin-none = Don't pin
+posts-pin-forever = Pin forever
+posts-pin-forever-value = Pinned forever
+posts-pin-for-value = Pin for { $duration }
+posts-pin-preset = for { $duration }
+posts-pin-screen = 📌 Pin post
+
+    If you choose a duration, the bot will pin the post on publish and unpin it automatically.
+posts-delete-none = Don't delete
+posts-delete-after-value = Delete after { $duration }
+posts-delete-after-reminder-value = Delete after { $duration } (reminder)
+posts-delete-screen = ⏳ Auto-delete post
+
+    Choose how long after publishing to delete the post.
+
+    By Telegram rules, a bot can only delete a message within 48 hours. For longer durations, the bot will send a reminder with a link to delete it manually.

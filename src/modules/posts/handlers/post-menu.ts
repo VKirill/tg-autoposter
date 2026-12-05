@@ -10,10 +10,12 @@ import {
 import { encodeCallbackData, type DomainError, type TenantContext } from "../../../shared/index.js";
 import type { ChannelView } from "../../channels/index.js";
 import { validate } from "../models/post-content.js";
+import type { PostOptions } from "../models/post-options.js";
 import type { LoadedPost } from "../services/draft-service.js";
 import { errorParams, postErrors } from "../services/post-errors.js";
 import type { Translate } from "../services/preview-service.js";
 import type { PostHandlerDeps } from "./composer.js";
+import { lifecycleButtons } from "./lifecycle-labels.js";
 import {
   postViewOf,
   type PostView,
@@ -29,8 +31,9 @@ export function postCb(postNumber: number, arg: string): string {
 /** The inline menu under a draft preview. */
 export function buildDraftKeyboard(
   t: Translate,
-  post: { number: number },
+  post: { number: number; options: PostOptions },
   channel: ChannelView | null,
+  origin: "menu" | "card" = "menu",
 ): InlineKeyboardMarkup {
   const n = post.number;
   return {
@@ -41,6 +44,7 @@ export function buildDraftKeyboard(
           callback_data: postCb(n, "ch"),
         },
       ],
+      lifecycleButtons(t, n, post.options, origin),
       [
         { text: `🚀 ${t("posts-btn-publish-now")}`, callback_data: postCb(n, "now") },
         { text: `🗓 ${t("posts-btn-schedule")}`, callback_data: postCb(n, "sch") },

@@ -6,10 +6,29 @@ export const DELETE_WINDOW_MINUTES = 47 * 60 + 50;
 export const MIN_LIFECYCLE_MINUTES = 5;
 export const MAX_LIFECYCLE_MINUTES = 30 * 24 * 60;
 
-/** 12 h, 24 h, 48 h, 72 h, 7 d. */
-export const UNPIN_PRESETS_MINUTES = [720, 1440, 2880, 4320, 10080] as const;
-/** 12 h, 24 h, "48 h" (really 47 h 50 min so it stays a delete), 72 h, 7 d. */
-export const DELETE_PRESETS_MINUTES = [720, 1440, DELETE_WINDOW_MINUTES, 4320, 10080] as const;
+/** 1, 2, 3, 4, 5, 6, 7, 8, 12, 24, 36, 48, 72 h, 4, 5, 10 d. */
+export const PIN_PRESETS_MINUTES = [
+  60, 120, 180, 240, 300, 360, 420, 480, 720, 1440, 2160, 2880, 4320, 5760, 7200, 14400,
+] as const;
+/** Same 16 presets as pin, with 48 h stored as `DELETE_WINDOW_MINUTES` (47 h 50 min). */
+export const DELETE_PRESETS_MINUTES = [
+  60,
+  120,
+  180,
+  240,
+  300,
+  360,
+  420,
+  480,
+  720,
+  1440,
+  2160,
+  DELETE_WINDOW_MINUTES,
+  4320,
+  5760,
+  7200,
+  14400,
+] as const;
 
 /** Structural subset of `PostOptions`, so post options pass without mapping. */
 export interface LifecycleOptions {
@@ -154,4 +173,18 @@ export function formatDurationKey(minutes: number): { key: DurationKey; value: n
   if (minutes % 1440 === 0) return { key: "posts-duration-days", value: minutes / 1440 };
   if (minutes % 60 === 0) return { key: "posts-duration-hours", value: minutes / 60 };
   return { key: "posts-duration-minutes", value: minutes };
+}
+
+/**
+ * Human unit for pin/delete preset buttons and labels (Notepost §3–4):
+ * 2870 → 48 h, multiples of 60 up to 72 h (4320) stay in hours (24 h, 36 h, 48 h, 72 h),
+ * multiples of 1440 from 4 d (5760) upward use days (4 d, 5 d, 10 d),
+ * anything else falls back to `formatDurationKey`.
+ */
+export function formatPresetDurationKey(minutes: number): { key: DurationKey; value: number } {
+  const normalized = minutes === DELETE_WINDOW_MINUTES ? 2880 : minutes;
+  if (normalized % 60 === 0 && normalized <= 4320) {
+    return { key: "posts-duration-hours", value: normalized / 60 };
+  }
+  return formatDurationKey(normalized);
 }
